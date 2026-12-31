@@ -1,0 +1,132 @@
+# mfi-mpower-local
+
+Bring an abandoned **Ubiquiti mFi mPower** power strip back to life without the mFi controller, without the cloud and **without flashing anything**.
+
+You get, on the original firmware:
+
+- a small web page to switch each outlet and see its power draw (English and Czech)
+- a local REST API for Home Assistant, Node-RED or your own scripts
+- on/off schedules that run inside the strip, so they keep working when the Wi-Fi is down
+
+The stock firmware runs `/etc/persistent/rc.poststart` about three minutes after boot. This project puts a few shell scripts there and nothing else. A factory reset removes them.
+
+## Is it dead, or just lost?
+
+A strip that only blinks amber is usually looking for a Wi-Fi network that no longer exists. Seen on an EU 3-port unit:
+
+| LED | Meaning |
+|---|---|
+| Blinking amber | Looking for its configured Wi-Fi |
+| Faster blinking after a long press on reset | Reset done, setup network is up |
+| Steady blue | Connected |
+
+## Tested on
+
+| Model | Firmware | Status |
+|---|---|---|
+| mPower 3-port EU (`P3E`) | MF.v2.1.11 | Works |
+| mPower 3-port US (`P3U`) | MF.v2.1.x | Should work, not tested |
+| 1, 6 and 8-port models | | Refused by the installer; the scripts assume three outlets |
+
+## Before you start
+
+- Unplug everything that must not lose power. The relays can click during a restart.
+- **Never open the strip while it is plugged in.** Nothing here requires opening it.
+- You need Python 3.8+ and the OpenSSH client. Both are available on Windows, macOS and Linux.
+
+## 1. Reset
+
+Hold the reset button until the LED goes out, then release it. The strip opens an unprotected network called `mFi XXXXXX`.
+
+## 2. Connect to it
+
+Join that network. If your computer gets no address, set one by hand: `192.168.2.50`, mask `255.255.255.0`. The strip is `192.168.2.20`, user `ubnt`, password `ubnt`.
+
+While the strip is in this state, anyone nearby can control it. Do not leave it like that.
+
+## 3. Back up the flash
+
+```
+python mfi.py backup --host 192.168.2.20 my-backup
+```
+
+Reads all 8 MB and verifies them against checksums made on the strip. Keep the backup private: it contains your configuration and Ubiquiti's firmware.
+
+## 4. Move it to your Wi-Fi
+
+The strip supports 2.4 GHz and WPA2 only. Check the Wi-Fi password on another device first, because with a wrong one you have to start again from the reset.
+
+```
+python mfi.py wifi --ssid MyIoT --tz "CET-1CEST,M3.5.0,M10.5.0/3"
+```
+
+This also sets a new password for the strip and turns telnet off. Schedules use this time zone. The format is a [POSIX TZ string](https://www.gnu.org/software/libc/manual/html_node/TZ-Variable.html), so summer time works.
+
+Optional: `--pubkey ~/.ssh/mfi_rsa.pub` installs an SSH key. It has to be `ssh-rsa` (`ssh-keygen -t rsa -b 2048`).
+
+## 5. Install the page and API
+
+Find the strip's new address in your router and reserve it there, then:
+
+```
+python mfi.py install --host 192.168.1.50
+python mfi.py test --host 192.168.1.50
+```
+
+The installer prints a link that stores the API key in your browser. Running it again updates the scripts and keeps your key, names and schedules.
+
+Outlet names are in `/etc/persistent/mfi/names.conf` on the strip. After editing it, run `cfgmtd -w -p /etc` to save it to flash.
+
+## REST API
+
+| | |
+|---|---|
+| `GET /api/status` | Everything: outlets, power, energy, schedules, clock |
+| `GET /api/outlets/1` | One outlet |
+| `PUT /api/outlets/1` | `{"on":true}` or `{"on":false}` |
+| `PUT /api/outlets/1/schedule` | `{"enabled":true,"on":"08:00","off":"16:00"}` |
+
+Writes need the `X-Api-Key` header. Reads are open to your network.
+
+```
+curl -X PUT -H "X-Api-Key: YOUR_KEY" -d '{"on":true}' http://192.168.1.50:8081/api/outlets/1
+```
+
+## Good to know
+
+- A schedule acts at its on and off times and once after a restart. Switching by hand in between stays in effect until the next scheduled change.
+- After a power cut all outlets are **on** until the scripts start, about three to four minutes.
+- Schedules wait until the clock is set over NTP. If you block the strip from the internet, still allow NTP (UDP 123).
+- Small loads read as 0 W. A running aquarium filter did. Use `on` to tell whether an outlet is on, not the power.
+- `energy_since_boot_kwh` starts again at zero after a restart. `energy_month_kwh` is updated by the stock firmware once an hour and has not been verified over a longer period.
+- Saving a schedule writes to flash. Do not do it in a loop.
+- Polling every 10 seconds or slower is plenty for this CPU.
+
+## Security
+
+The strip still runs Linux 2.6.32 and an SSH server from 2008, and nobody patches them. This project does not change that. Keep the strip on a separate IoT network and never expose it to the internet. The API is plain HTTP, so anyone who can capture traffic on that network can read the key.
+
+## Newer system (experimental)
+
+> **Not tested on a real 3-port strip yet. Do not flash it unless you can open the strip and recover it over UART or SPI.** The 3-port has no Ethernet, so if Wi-Fi does not come up there is no other way in.
+
+[`openwrt/`](openwrt) builds OpenWrt 25.12.6 (Linux 6.12) for the 3-port mPower with the same page and API as above. GitHub Actions builds the image and runs its programs against a simulated strip. That covers settings, API and schedules, but not booting, Wi-Fi, relays or metering.
+
+- On first boot it takes over the Wi-Fi, password, SSH key, names, schedules and API key from the stock settings partition, which it never writes. The image itself contains no credentials.
+- If the Wi-Fi is gone for about ten minutes, it opens the network `mFi rescue XXXX` for ten minutes at a time. The password is your API key and the strip is at `192.168.2.20`.
+- If no stock settings are found, the rescue password, the API key and the root password are the Wi-Fi MAC address: 12 lowercase characters without colons. Anyone nearby can see that address, so change them right away.
+- Outlets without a schedule are switched on after a restart.
+- Do not touch the reset button while plugging the strip in. The bootloader then erases the stock settings, and with them the Wi-Fi that the new system would take over.
+- There is no over-current protection in software.
+- SSH login is `root` instead of `ubnt`.
+
+The board support and relay driver come from [siujacky/unifi-mfi-socket](https://github.com/siujacky/unifi-mfi-socket), whose documentation records hardware tests only on the 8-port US model. Everything in `openwrt/` is GPL-2.0.
+## Related projects
+
+- [magcode/mpower-tools](https://github.com/magcode/mpower-tools): MQTT client and boot state for the stock firmware
+- [cracauer/mFI-mPower-updated-sshd](https://github.com/cracauer/mFI-mPower-updated-sshd): newer SSH server
+- [feiglein74/mpower](https://github.com/feiglein74/mpower): control over the stock HTTP API, tested on the EU 3-port
+
+## License
+
+MIT, see [LICENSE](LICENSE), except the [`openwrt/`](openwrt) folder, which is [GPL-2.0](openwrt/LICENSE). Not affiliated with Ubiquiti. No Ubiquiti code or firmware is included. Use at your own risk.

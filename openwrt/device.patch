@@ -1,0 +1,47 @@
+diff --git a/target/linux/ath79/image/common-ubnt.mk b/target/linux/ath79/image/common-ubnt.mk
+index 6dd5ae1..8cda521 100644
+--- a/target/linux/ath79/image/common-ubnt.mk
++++ b/target/linux/ath79/image/common-ubnt.mk
+@@ -147,3 +147,25 @@ define Device/ubnt-acb
+   UBNT_TYPE := ACB
+   UBNT_VERSION := 2.5.0
+ endef
++
++# Settings of the mFi family, from github.com/siujacky/unifi-mfi-socket (GPL-2.0).
++# ath79/tiny uses 4 kB erase blocks, so the jffs2 marker must follow the squashfs on a 4 kB boundary.
++define Build/pad-rootfs-4k
++	$(STAGING_DIR_HOST)/bin/padjffs2 $@ 4 8 16 64
++endef
++
++define Device/ubnt-mfi
++  $(Device/ubnt)
++  SOC := ar9331
++  IMAGE_SIZE := 7552k
++  UBNT_BOARD := XM
++  UBNT_CHIP := ar933x
++  UBNT_TYPE := MF
++  UBNT_VERSION := 2.1.11
++  UBNT_REVISION := 9999.$(VERSION_DIST)-$(REVISION)
++  KERNEL := kernel-bin | append-dtb | relocate-kernel | lzma | uImage lzma
++  IMAGE/sysupgrade.bin := append-kernel | pad-to $$$$(BLOCKSIZE) | \
++	append-rootfs | pad-rootfs-4k | check-size | append-metadata
++  IMAGE/factory.bin := append-kernel | pad-to $$$$(BLOCKSIZE) | \
++	append-rootfs | pad-rootfs-4k | check-size | mkubntimage-split
++endef
+diff --git a/target/linux/ath79/image/tiny-ubnt.mk b/target/linux/ath79/image/tiny-ubnt.mk
+index 77940ed..f20eaee 100644
+--- a/target/linux/ath79/image/tiny-ubnt.mk
++++ b/target/linux/ath79/image/tiny-ubnt.mk
+@@ -70,3 +70,12 @@ define Device/ubnt_nanostation-loco-m
+   DEFAULT := n
+ endef
+ TARGET_DEVICES += ubnt_nanostation-loco-m
++
++define Device/ubnt_mpower
++  $(Device/ubnt-mfi)
++  DEVICE_MODEL := mFi mPower
++  DEVICE_VARIANT := P3U/P3E
++  DEVICE_PACKAGES := kmod-mfi-power mfi-local -firewall4 -nftables -kmod-nft-offload \
++	-odhcp6c -odhcpd-ipv6only -ppp -ppp-mod-pppoe -apk-mbedtls
++endef
++TARGET_DEVICES += ubnt_mpower

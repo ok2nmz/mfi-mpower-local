@@ -1,0 +1,4 @@
+#!/bin/sh
+# run by the stock firmware about 3 minutes after boot
+for i in 1 2 3; do echo 1 > /proc/power/enabled$i; done
+sh /etc/persistent/mfi/daemon.sh >/dev/null 2>&1 </dev/null &

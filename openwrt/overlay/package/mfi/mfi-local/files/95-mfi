@@ -1,0 +1,115 @@
+#!/bin/sh
+# First boot (and after a factory reset): take over the settings of the stock firmware.
+# They are read from the stock "cfg" partition, which this system never writes.
+T=/tmp/mfi-stock
+C=/etc/mfi
+mkdir -p $T $C
+umask 077
+
+mac=$(cat /sys/class/ieee80211/phy0/macaddress 2>/dev/null | tr -d ':')
+[ -n "$mac" ] || mac=000000000000
+part=$(sed -n 's/^\(mtd[0-9]*\):.*"cfg"$/\1/p' /proc/mtd)
+: > $T/system.cfg
+if [ -n "$part" ] && mfi-import /dev/$part $T/system.cfg $T/persistent.tgz; then
+	tar -xzf $T/persistent.tgz -C $T
+fi
+old() { sed -n "s/^$1=//p" $T/system.cfg | head -n 1; }
+
+# names, schedules and API key; an existing file always wins
+for f in api.key names.conf schedule.conf; do
+	[ -s $C/$f ] || cp $T/persistent/mfi/$f $C/$f 2>/dev/null
+done
+# without saved settings the MAC address (printed on the strip) is the key: see README
+[ -s $C/api.key ] || echo $mac > $C/api.key
+[ -s $C/names.conf ] || for i in 1 2 3; do echo $i Outlet $i; done > $C/names.conf
+[ -s $C/schedule.conf ] || for i in 1 2 3; do echo $i 0 08:00 16:00; done > $C/schedule.conf
+if [ ! -s $C/energy ]; then
+	# the stock firmware keeps one pulse counter per month and outlet
+	m=$(ls $T/persistent/data 2>/dev/null | sed -n 's/^\([0-9]*-[0-9]*\):1$/\1/p' | tail -n 1)
+	[ -n "$m" ] && echo $m $(for i in 1 2 3; do echo $(($(cat $T/persistent/data/$m:$i 2>/dev/null) + 0)); done) > $C/energy
+fi
+
+# logins: same password hash and SSH key as before, never an empty password
+hash=$(old users.1.password)
+case "$hash" in
+'$1$'*) sed -i "s|^root:[^:]*:|root:$hash:|" /etc/shadow ;;
+*) printf '%s\n%s\n' "$(cat $C/api.key)" "$(cat $C/api.key)" | passwd root >/dev/null 2>&1 ;;
+esac
+if [ -s $T/persistent/.ssh/authorized_keys ]; then
+	mkdir -p /etc/dropbear
+	cp $T/persistent/.ssh/authorized_keys /etc/dropbear/authorized_keys
+fi
+
+tz=$(old system.timezone)
+uci set system.@system[0].hostname="mfi-$(echo $mac | cut -c7-12)"
+uci set system.@system[0].timezone="${tz:-UTC0}"
+uci -q delete system.@system[0].zonename
+uci commit system
+
+cat > /etc/config/network <<EOF
+config interface 'loopback'
+	option device 'lo'
+	option proto 'static'
+	option ipaddr '127.0.0.1'
+	option netmask '255.0.0.0'
+
+config interface 'lan'
+	option proto 'dhcp'
+
+config interface 'rescue'
+	option proto 'static'
+	option ipaddr '192.168.2.20'
+	option netmask '255.255.255.0'
+EOF
+
+# keep the radio section that OpenWrt detected; write one only if detection was late
+uci -q get wireless.radio0 >/dev/null || cat > /etc/config/wireless <<EOF
+config wifi-device 'radio0'
+	option type 'mac80211'
+	option phy 'phy0'
+	option band '2g'
+	option channel '1'
+	option htmode 'HT20'
+EOF
+uci -q delete wireless.default_radio0
+uci set wireless.radio0.disabled=0
+uci set wireless.sta=wifi-iface
+uci set wireless.sta.device=radio0
+uci set wireless.sta.mode=sta
+uci set wireless.sta.network=lan
+uci set wireless.sta.ifname=sta0
+uci set wireless.sta.disabled=1
+ssid=$(old wpasupplicant.profile.1.network.1.ssid)
+psk=$(old wpasupplicant.profile.1.network.1.psk)
+if [ "$(old wpasupplicant.status)" = enabled ] && [ -n "$ssid" ] && [ ${#psk} -ge 8 ]; then
+	uci set wireless.sta.ssid="$ssid"
+	uci set wireless.sta.encryption=psk2+ccmp
+	uci set wireless.sta.key="$psk"
+	uci set wireless.sta.disabled=0
+fi
+# the way back in when that Wi-Fi cannot be reached; mfi-daemon switches it on
+uci set wireless.rescue=wifi-iface
+uci set wireless.rescue.device=radio0
+uci set wireless.rescue.mode=ap
+uci set wireless.rescue.network=rescue
+uci set wireless.rescue.ifname=rescue0
+uci set wireless.rescue.ssid="mFi rescue $(echo $mac | cut -c9-12)"
+uci set wireless.rescue.encryption=psk2+ccmp
+uci set wireless.rescue.key="$(cat $C/api.key)"
+uci set wireless.rescue.disabled=1
+uci commit wireless
+
+uci -q delete uhttpd.defaults
+uci -q delete uhttpd.main
+uci set uhttpd.main=uhttpd
+uci add_list uhttpd.main.listen_http='0.0.0.0:8081'
+uci set uhttpd.main.home=/www
+uci set uhttpd.main.cgi_prefix=/api
+uci set uhttpd.main.max_requests=2
+uci set uhttpd.main.script_timeout=20
+uci commit uhttpd
+
+# one Wi-Fi client, no routing: the resolver and DHCP server run only in rescue mode
+/etc/init.d/dnsmasq disable 2>/dev/null
+rm -rf $T
+exit 0

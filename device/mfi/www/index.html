@@ -1,0 +1,87 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>mFi mPower</title>
+<style>
+:root{color-scheme:light dark;--bg:#f3f5f6;--card:#fff;--fg:#182126;--mut:#5d6b73;--line:#d9e0e3;--on:#0b7a5b}
+@media(prefers-color-scheme:dark){:root{--bg:#11181c;--card:#1a2429;--fg:#e8eef0;--mut:#9babb3;--line:#2d3a41;--on:#35b98f}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--fg);font:16px/1.45 system-ui,sans-serif}
+main{max-width:640px;margin:auto;padding:20px 16px}
+h1{font-size:1.3rem;margin:0}
+#info,.sub{color:var(--mut);font-size:.9rem}
+#msg{min-height:1.5em;color:#c0392b;margin:6px 0}
+section{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:16px;margin:0 0 12px}
+.top{display:flex;justify-content:space-between;align-items:center;gap:12px}
+h2{font-size:1.05rem;margin:0}
+.w{font-size:1.7rem;font-weight:600;font-variant-numeric:tabular-nums}
+button{font:inherit;min-height:44px;padding:0 18px;border-radius:8px;border:1px solid var(--line);background:transparent;color:inherit;cursor:pointer}
+button[aria-pressed=true]{background:var(--on);border-color:var(--on);color:#fff}
+button:disabled{opacity:.5}
+form{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center;margin-top:12px;padding-top:12px;border-top:1px solid var(--line)}
+input[type=time]{font:inherit;padding:6px;border:1px solid var(--line);border-radius:6px;background:transparent;color:inherit}
+</style>
+</head>
+<body>
+<main>
+<h1>mFi mPower</h1>
+<div id="info">…</div>
+<div id="msg" role="status"></div>
+<div id="list"></div>
+</main>
+<template id="t">
+<section>
+<div class="top"><div><h2></h2><div class="w"></div></div><button type="button"></button></div>
+<div class="sub"></div>
+<form>
+<label><input type="checkbox" name="en"> <span data-t="sched"></span></label>
+<label><span data-t="from"></span> <input type="time" name="on" required></label>
+<label><span data-t="to"></span> <input type="time" name="off" required></label>
+<button data-t="save"></button>
+</form>
+</section>
+</template>
+<script>
+var L={en:{sched:'Schedule',from:'from',to:'to',save:'Save',ask:'API key:',nokey:'Switching needs the API key.',badkey:'Wrong key, try again.',month:'this month',on:'On',off:'Off',total:'Total',clock:'strip clock',unset:'(not set, schedules wait)',down:'The strip does not answer, retrying…'},
+cs:{sched:'Rozvrh',from:'od',to:'do',save:'Uložit',ask:'Klíč pro ovládání (API klíč):',nokey:'Bez klíče nejde ovládat.',badkey:'Klíč nesouhlasí, zkuste to znovu.',month:'tento měsíc',on:'Zapnuto',off:'Vypnuto',total:'Celkem',clock:'čas v zásuvce',unset:'(není nastavený, rozvrh čeká)',down:'Zásuvka neodpovídá, zkouším znovu…'}};
+if(/^cs/.test(navigator.language))document.documentElement.lang='cs';
+var T=L[document.documentElement.lang];
+document.getElementById('t').content.querySelectorAll('[data-t]').forEach(function(e){e.textContent=T[e.getAttribute('data-t')]});
+var $=function(i){return document.getElementById(i)},cards={};
+var m=location.hash.match(/^#key=([0-9a-f]+)$/);
+if(m){localStorage.mfiKey=m[1];history.replaceState(null,'',location.pathname)}
+function n(v,d){return v.toLocaleString(document.documentElement.lang,{minimumFractionDigits:d,maximumFractionDigits:d})}
+function put(path,data){
+  if(!localStorage.mfiKey){var k=prompt(T.ask);if(!k)return Promise.reject(new Error(T.nokey));localStorage.mfiKey=k.trim()}
+  return fetch(path,{method:'PUT',headers:{'X-Api-Key':localStorage.mfiKey,'Content-Type':'application/json'},body:JSON.stringify(data)})
+  .then(function(r){if(r.status==401){localStorage.removeItem('mfiKey');throw new Error(T.badkey)}
+    return r.json().then(function(j){if(!r.ok)throw new Error(j.error);return j})})
+}
+function act(btn,p){btn.disabled=true;$('msg').textContent='';p.then(show).catch(function(e){$('msg').textContent=e.message}).then(function(){btn.disabled=false})}
+function show(o){
+  var c=cards[o.id];
+  if(!c){
+    c=cards[o.id]=$('t').content.cloneNode(true).querySelector('section');$('list').appendChild(c);
+    var b=c.querySelector('.top button'),f=c.querySelector('form');
+    b.onclick=function(){act(b,put('/api/outlets/'+o.id,{on:b.getAttribute('aria-pressed')!='true'}))};
+    f.oninput=function(){f.dirty=true};
+    f.onsubmit=function(e){e.preventDefault();act(f.querySelector('button'),put('/api/outlets/'+o.id+'/schedule',{enabled:f.en.checked,on:f.on.value,off:f.off.value}).then(function(x){f.dirty=false;return x}))};
+  }
+  c.querySelector('h2').textContent=o.id+'. '+o.name;
+  c.querySelector('.w').textContent=n(o.power_w,1)+' W';
+  c.querySelector('.sub').textContent=n(o.voltage_v,0)+' V · '+n(o.current_a,2)+' A · '+T.month+' '+n(o.energy_month_kwh,2)+' kWh';
+  var t=c.querySelector('.top button');t.setAttribute('aria-pressed',o.on);t.textContent=o.on?T.on:T.off;
+  var g=c.querySelector('form');if(!g.dirty){g.en.checked=o.schedule.enabled;g.on.value=o.schedule.on;g.off.value=o.schedule.off}
+}
+function poll(){
+  fetch('/api/status').then(function(r){return r.json()}).then(function(s){
+    s.outlets.forEach(show);
+    $('info').textContent=T.total+' '+n(s.outlets.reduce(function(a,o){return a+o.power_w},0),1)+' W · '+T.clock+' '+s.time.slice(11,16)+(s.time_synced?'':' '+T.unset);
+  }).catch(function(){$('info').textContent=T.down}).then(function(){setTimeout(poll,3000)})
+}
+poll();
+</script>
+</body>
+</html>

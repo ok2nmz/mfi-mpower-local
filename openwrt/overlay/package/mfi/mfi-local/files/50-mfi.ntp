@@ -1,0 +1,5 @@
+#!/bin/sh
+# schedules wait for this mark: until NTP answers the clock is only a guess
+case "$ACTION" in
+step|stratum) mkdir -p /var/run/mfi; touch /var/run/mfi/synced ;;
+esac

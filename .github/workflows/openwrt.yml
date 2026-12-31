@@ -1,0 +1,33 @@
+name: OpenWrt image
+on:
+  push:
+    paths: ["openwrt/**", "device/mfi/www/index.html", "mfi.py", ".github/workflows/openwrt.yml"]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 340
+    steps:
+      - uses: actions/checkout@v4
+      - name: Tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential clang flex bison g++ gawk gettext libncurses-dev libssl-dev python3-setuptools rsync swig unzip zlib1g-dev file wget qemu-user-static binfmt-support
+      - name: Build
+        run: openwrt/build.sh "$RUNNER_TEMP/openwrt"
+      - name: Run the real programs against a simulated strip
+        run: sudo python3 openwrt/test/emulate.py "$RUNNER_TEMP"/openwrt/build_dir/target-mips_24kc_musl/root-ath79
+      - name: Collect
+        if: always()
+        run: |
+          mkdir -p out
+          cp "$RUNNER_TEMP"/openwrt/bin/targets/ath79/tiny/*ubnt_mpower* "$RUNNER_TEMP"/openwrt/bin/targets/ath79/tiny/*.manifest out/ || true
+          cp "$RUNNER_TEMP"/openwrt/.config out/build.config || true
+          cd out && sha256sum * > SHA256SUMS && cat SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: openwrt-mpower-3port-UNTESTED
+          path: out
