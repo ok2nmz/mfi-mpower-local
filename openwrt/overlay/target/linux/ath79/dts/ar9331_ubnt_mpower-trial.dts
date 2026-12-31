@@ -1,0 +1,29 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+/*
+ * mPower 3-port, trial start from RAM: the stock system stays in flash and is read-only here.
+ * The root file system sits in the last 4 MiB of RAM, put there by ramboot.
+ */
+
+#include "ar9331_ubnt_mpower.dts"
+
+/ {
+	model = "Ubiquiti mFi mPower (trial from RAM)";
+
+	reserved-memory {
+		#address-cells = <1>;
+		#size-cells = <1>;
+		ranges;
+
+		rootfs@1c00000 {
+			compatible = "phram";
+			label = "rootfs";
+			reg = <0x1c00000 0x400000>;
+		};
+	};
+};
+
+&firmware {
+	/delete-property/ compatible;
+	label = "stock";
+	read-only;
+};

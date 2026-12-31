@@ -23,7 +23,7 @@ jobs:
         if: always()
         run: |
           mkdir -p out
-          cp "$RUNNER_TEMP"/openwrt/bin/targets/ath79/tiny/*ubnt_mpower* "$RUNNER_TEMP"/openwrt/bin/targets/ath79/tiny/*.manifest out/ || true
+          cp "$RUNNER_TEMP"/openwrt/bin/targets/ath79/tiny/*ubnt_mpower* "$RUNNER_TEMP"/openwrt/bin/targets/ath79/tiny/*.manifest "$RUNNER_TEMP"/openwrt/bin/targets/ath79/tiny/ramboot out/ || true
           cp "$RUNNER_TEMP"/openwrt/.config out/build.config || true
           cd out && sha256sum * > SHA256SUMS && cat SHA256SUMS
       - uses: actions/upload-artifact@v4

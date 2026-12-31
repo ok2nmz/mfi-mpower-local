@@ -29,10 +29,10 @@ index 6dd5ae1..8cda521 100644
 +	append-rootfs | pad-rootfs-4k | check-size | mkubntimage-split
 +endef
 diff --git a/target/linux/ath79/image/tiny-ubnt.mk b/target/linux/ath79/image/tiny-ubnt.mk
-index 77940ed..f20eaee 100644
+index 77940ed..05d75e2 100644
 --- a/target/linux/ath79/image/tiny-ubnt.mk
 +++ b/target/linux/ath79/image/tiny-ubnt.mk
-@@ -70,3 +70,12 @@ define Device/ubnt_nanostation-loco-m
+@@ -70,3 +70,25 @@ define Device/ubnt_nanostation-loco-m
    DEFAULT := n
  endef
  TARGET_DEVICES += ubnt_nanostation-loco-m
@@ -45,3 +45,24 @@ index 77940ed..f20eaee 100644
 +	-odhcp6c -odhcpd-ipv6only -ppp -ppp-mod-pppoe -apk-mbedtls
 +endef
 +TARGET_DEVICES += ubnt_mpower
++
++# Same kernel and root file system, started from RAM by openwrt/trial/ramboot.c
++define Device/ubnt_mpower-trial
++  $(Device/ubnt_mpower)
++  DEVICE_VARIANT := trial from RAM
++  DEVICE_DTS := ar9331_ubnt_mpower-trial
++  LOADER_TYPE := bin
++  KERNEL := kernel-bin | append-dtb | lzma | loader-kernel
++  IMAGES := kernel.bin rootfs.bin
++  IMAGE/kernel.bin := append-kernel
++  IMAGE/rootfs.bin := append-rootfs
++endef
++TARGET_DEVICES += ubnt_mpower-trial
+diff --git a/target/linux/ath79/tiny/config-default b/target/linux/ath79/tiny/config-default
+index 261bbb8..714cbd6 100644
+--- a/target/linux/ath79/tiny/config-default
++++ b/target/linux/ath79/tiny/config-default
+@@ -1,2 +1,3 @@
++CONFIG_MTD_PHRAM=y
+ CONFIG_MTD_SPI_NOR_USE_4K_SECTORS=y
+ CONFIG_REGULATOR_FIXED_VOLTAGE=y

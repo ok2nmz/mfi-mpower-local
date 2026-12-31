@@ -120,6 +120,10 @@ The strip still runs Linux 2.6.32 and an SSH server from 2008, and nobody patche
 - There is no over-current protection in software.
 - SSH login is `root` instead of `ubnt`.
 
+### Trial start from RAM
+
+The build also makes a trial variant that [`ramboot`](openwrt/trial/ramboot.c) starts from the running stock firmware **without writing to flash**. All of flash is read-only in the trial system. If it finds no Wi-Fi within five minutes it restarts, and any restart or power cycle returns to the stock firmware. This part has not run on hardware yet either.
+
 The board support and relay driver come from [siujacky/unifi-mfi-socket](https://github.com/siujacky/unifi-mfi-socket), whose documentation records hardware tests only on the 8-port US model. Everything in `openwrt/` is GPL-2.0.
 ## Related projects
 

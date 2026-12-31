@@ -203,5 +203,18 @@ r.sh("uci set wireless.sta.disabled=1; uci set wireless.rescue.disabled=0; uci c
 r.start("/usr/sbin/mfi-daemon", MFI_STEP="1")
 check("a restart leaves rescue mode", wait(lambda: uci("wireless.sta.disabled") == "0"))
 
+# --- started from RAM: without Wi-Fi it must go back to the stock system ---
+c = Root(cfg_partition())
+c.first_boot()
+c.write("proc/mtd", 'dev:    size   erasesize  name\nmtd2: 00760000 00001000 "stock"\nmtd3: 00040000 00001000 "cfg"\nmtd5: 00400000 00001000 "rootfs"\n')
+if os.path.lexists(c.path("sbin/reboot")):
+    os.remove(c.path("sbin/reboot"))
+c.write("sbin/reboot", "#!/bin/sh\necho reboot >> /tmp/reboot.log\n", 0o755)
+c.start("/usr/sbin/mfi-daemon", MFI_STEP="1")
+time.sleep(35)
+check("trial stays up while the Wi-Fi works", not c.read("tmp/reboot.log"))
+os.remove(c.path("tmp/online"))
+check("trial without Wi-Fi restarts into the stock system", wait(lambda: "reboot" in c.read("tmp/reboot.log"), 45))
+check("trial does not open the rescue network", c.sh("uci -q get wireless.rescue.disabled") == "1")
 print("FAILED: " + ", ".join(failed) if failed else "ALL OK")
 sys.exit(bool(failed))

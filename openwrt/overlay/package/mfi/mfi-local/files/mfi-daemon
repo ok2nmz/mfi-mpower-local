@@ -74,6 +74,10 @@ if [ ! -e $R/started ]; then
 	[ "$(uci -q get wireless.rescue.disabled)" = 0 ] && [ -n "$(uci -q get wireless.sta.ssid)" ] && wifi_mode sta
 fi
 
+# started from RAM: flash still holds the stock system, and any restart returns to it
+trial=0
+grep -q '"stock"$' /proc/mtd && trial=1
+
 mode=sta; idle=0; round=0
 while :; do
 	# without network time the year is wrong: leave the outlets alone
@@ -90,7 +94,13 @@ while :; do
 		ip -4 addr show dev sta0 2>/dev/null | grep -q 'inet ' && idle=0
 		limit=$LOST
 		[ -n "$(uci -q get wireless.sta.ssid)" ] || limit=2
-		if [ $idle -ge $limit ]; then
+		if [ $trial = 1 ] && [ $idle -ge 30 ]; then
+			logger -t mfi-wifi "trial: no Wi-Fi, back to the stock system"
+			reboot
+			sleep 20
+			reboot -f
+		fi
+		if [ $idle -ge $limit ] && [ $trial = 0 ]; then
 			wifi_mode rescue
 			dnsmasq -C /dev/null -u root -i rescue0 --bind-dynamic -p 0 -F 192.168.2.100,192.168.2.120,10m -x $R/dnsmasq.pid -l $R/leases
 			mode=rescue; idle=0
