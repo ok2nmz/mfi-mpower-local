@@ -2,10 +2,10 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 // State after power-on, calendar rules and the user's own scripts.
 'use strict';
-import { readfile, writefile, stat, unlink, lsdir, mkdir } from 'fs';
+import { readfile, writefile, stat, unlink, lsdir, mkdir, rename } from 'fs';
 import * as uloop from 'uloop';
 import * as ubus from 'ubus';
-import { C, P, R, save, wanted, load_outlets } from 'mfi';
+import { C, P, R, save, wanted, load_outlets, load_hold } from 'mfi';
 
 const IDS = [ '1', '2', '3' ], S = C + '/scripts', MARK = C + '/scripts.starting';
 const LANG = { lua: '/usr/bin/lua', uc: '/usr/bin/ucode', sh: '/bin/sh' };
@@ -35,9 +35,19 @@ function rules() {
 	// without network time the year is wrong: leave the outlets alone
 	let synced = stat(R + '/synced') && localtime().year >= 2026;
 	for (let i in IDS) {
-		let f = R + '/applied' + i, now = relay(i);
+		let f = R + '/applied' + i, now = relay(i), w = synced ? wanted(all[i].rules, time()) : null, hold = load_hold(i);
+		if (hold) {
+			let over = clock(true)[0] >= hold.until, to = (w ?? hold.back) ? '1' : '0';
+			// changes of the calendar during a timed command count as done
+			if (w != null)
+				writefile(f, w ? '1' : '0');
+			if (!over || !writefile(P + '/output' + i, to))
+				continue;
+			unlink(R + '/hold' + i);
+			log(`outlet ${i} -> ${to == '1' ? 'on' : 'off'}, timed command ended`);
+			continue;
+		}
 		if (synced) {
-			let w = wanted(all[i].rules, time());
 			if (w == null)
 				stat(f) && unlink(f);
 			// act only when the wanted state changes, so a manual switch lasts until then
@@ -56,6 +66,33 @@ function rules() {
 	dirty && save(C + '/last.json', sprintf('%J\n', was));
 }
 
+// average power of every five minutes of the last day, in RAM only
+const STEP = 300, KEEP = 288;
+let hist = null, sum = [ 0, 0, 0 ], count = 0, slot = 0;
+try { hist = json(readfile(R + '/history')); } catch (e) { }
+hist ??= { step: STEP, end: 0, watts: [ [], [], [] ] };
+
+function history() {
+	if (!stat(R + '/synced'))
+		return;
+	let now = int(time() / STEP);
+	if (slot && now != slot && count) {
+		for (let n = 0; n < 3; n++) {
+			push(hist.watts[n], int(sum[n] / count * 10 + 0.5) / 10.0);
+			while (length(hist.watts[n]) > KEEP)
+				shift(hist.watts[n]);
+			sum[n] = 0;
+		}
+		count = 0;
+		hist.end = now * STEP;
+		writefile(R + '/history.new', sprintf('%J\n', hist)) && rename(R + '/history.new', R + '/history');
+	}
+	slot = now;
+	for (let n = 0; n < 3; n++)
+		sum[n] += +(trim(readfile(P + '/active_pwr' + (n + 1)) ?? '') || 0);
+	count++;
+}
+
 function logfile(name) { return R + '/script-' + name + '.log'; }
 
 function trim_logs() {
@@ -72,9 +109,12 @@ function start(name) {
 		return 'no such script';
 	if (running[name])
 		return 'already running';
+	if (int(match(readfile('/proc/meminfo') ?? '', /MemAvailable: +([0-9]+)/)?.[1] ?? 0) < 7000)
+		return 'not enough free memory';
 	writefile(logfile(name), '');
-	// limited memory and low priority: a runaway script must not take the strip down
-	let p = uloop.process('/bin/sh', [ '-c', 'ulimit -v 12288; exec nice -n 10 "$0" "$1" >>"$2" 2>&1 </dev/null',
+	// A runaway script must not take the strip down: about 10 MB are free, so 5 MB for each,
+	// the first to go when memory runs out, and low priority.
+	let p = uloop.process('/bin/sh', [ '-c', 'echo 1000 >/proc/self/oom_score_adj; ulimit -v 5120; exec nice -n 10 "$0" "$1" >>"$2" 2>&1 </dev/null',
 			LANG[m[1]], S + '/' + name, logfile(name) ],
 		{ PATH: '/usr/sbin:/usr/bin:/sbin:/bin', HOME: '/root', TZ: trim(readfile('/etc/TZ') ?? 'UTC0') },
 		function(code) {
@@ -120,7 +160,7 @@ bus && bus.publish('mfi', {
 
 let tick;
 tick = uloop.timer(100, function() {
-	try { rules(); trim_logs(); } catch (e) { log('error: ' + e); }
+	try { rules(); history(); trim_logs(); } catch (e) { log('error: ' + e); }
 	tick.set(5000);
 });
 

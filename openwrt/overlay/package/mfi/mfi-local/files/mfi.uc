@@ -15,6 +15,12 @@ export function save(path, text) {
 	return true;
 };
 
+// A timed command: { on, until (seconds since boot), back (state before), by }.
+// It lives in RAM and ends by itself, so the strip never depends on whoever sent it.
+export function load_hold(i) {
+	try { return json(readfile(R + '/hold' + i)); } catch (e) { return null; }
+};
+
 export function mins(s) {
 	return int(substr(s, 0, 2), 10) * 60 + int(substr(s, 3, 2), 10);
 };

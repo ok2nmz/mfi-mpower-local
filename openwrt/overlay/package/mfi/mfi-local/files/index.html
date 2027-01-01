@@ -2,60 +2,89 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#eef3f3" media="(prefers-color-scheme:light)">
+<meta name="theme-color" content="#0b1517" media="(prefers-color-scheme:dark)">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='9' fill='%230b7a6b'/%3E%3Cpath d='M18 5 9 18h6l-1 9 9-13h-6z' fill='%23fff'/%3E%3C/svg%3E">
 <title>mFi mPower</title>
 <style>
-:root{color-scheme:light dark;--bg:#f3f5f6;--card:#fff;--fg:#182126;--mut:#5d6b73;--line:#cfd8dc;--on:#0b7a5b;--bad:#b3261e}
-@media(prefers-color-scheme:dark){:root{--bg:#11181c;--card:#1a2429;--fg:#e8eef0;--mut:#9babb3;--line:#35444c;--on:#1f8f6d;--bad:#ff8a80}}
+:root{color-scheme:light dark;--bg:#eef3f3;--card:#fff;--fg:#12201f;--mut:#566866;--line:#d5dfde;--soft:#f2f6f6;--on:#0b7a6b;--ser:#2a78d6;--bad:#b3261e;--sh:0 1px 2px #12201f14,0 6px 20px #12201f0d}
+@media(prefers-color-scheme:dark){:root{--bg:#0b1517;--card:#142124;--fg:#e6efee;--mut:#98aba9;--line:#2a3b3e;--soft:#1a2a2d;--on:#14897a;--ser:#3987e5;--bad:#ff8a80;--sh:none}}
 *{box-sizing:border-box}
 [hidden]{display:none!important}
-body{margin:0;background:var(--bg);color:var(--fg);font:16px/1.45 system-ui,sans-serif}
-main{max-width:680px;margin:auto;padding:20px 16px 60px}
-h1{font-size:1.3rem;margin:0}
-h2{font-size:1.05rem;margin:0;overflow-wrap:anywhere}
+body{margin:0;background:var(--bg);color:var(--fg);font:16px/1.45 system-ui,sans-serif;-webkit-tap-highlight-color:transparent}
+main{max-width:1120px;margin:auto;padding:24px 16px 96px}
+header{display:flex;justify-content:space-between;align-items:flex-end;gap:16px;margin:0 4px 20px}
+h1{font-size:1rem;font-weight:600;margin:0;color:var(--mut)}
+#total{font-size:3rem;line-height:1.05;font-weight:650;letter-spacing:-.03em;font-variant-numeric:tabular-nums}
+#total small,.w small{font-size:.5em;font-weight:500;color:var(--mut);letter-spacing:0;margin-left:.2em}
+#clock{text-align:right}
+h2{font-size:1.1rem;margin:0;overflow-wrap:anywhere}
 .mut{color:var(--mut);font-size:.9rem}
-#msg{position:sticky;top:0;z-index:1;margin:8px 0;min-height:1.5em;color:var(--bad);background:var(--bg)}
-#msg.ok{color:var(--on)}
-section{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:16px;margin:0 0 12px}
-.top{display:flex;justify-content:space-between;align-items:center;gap:12px}
-.w{font-size:1.7rem;font-weight:600;font-variant-numeric:tabular-nums}
-button,input,select,textarea{font:inherit;color:inherit;background:transparent;border:1px solid var(--line);border-radius:8px}
-button{min-height:44px;padding:0 16px;cursor:pointer}
-button.main,button[aria-pressed=true]{background:var(--on);border-color:var(--on);color:#fff}
+#list{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,310px),1fr));gap:14px;align-items:start}
+section{background:var(--card);border-radius:18px;padding:18px;box-shadow:var(--sh);margin:0 0 14px;min-width:0}
+#list section{margin:0}
+#list+section{margin-top:14px}
+.top{display:flex;justify-content:space-between;align-items:flex-start;gap:14px}
+.w{font-size:2.1rem;line-height:1.2;font-weight:620;letter-spacing:-.02em;font-variant-numeric:tabular-nums}
+.sw{flex:none;width:76px;height:44px;padding:0;border-radius:22px;border:0;background:var(--line);position:relative;transition:background .2s}
+.sw::after{content:"";position:absolute;left:5px;top:5px;width:34px;height:34px;border-radius:50%;background:#fff;box-shadow:0 1px 4px #0005;transition:transform .2s}
+.sw[aria-checked=true]{background:var(--on)}
+.sw[aria-checked=true]::after{transform:translateX(32px)}
+.why{display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:44px;margin:8px 0 2px;padding:4px 6px 4px 12px;border-radius:12px;background:var(--soft)}
+.why button{min-height:36px;background:var(--card)}
+.today{position:relative;height:10px;border-radius:5px;background:var(--line);margin:12px 0 2px;overflow:hidden}
+.today i{position:absolute;top:0;bottom:0;background:var(--on)}
+.today b{position:absolute;top:0;bottom:0;width:3px;margin-left:-1px;background:var(--fg);outline:2px solid var(--card)}
+.ends{display:flex;justify-content:space-between;font-size:.78rem;color:var(--mut);font-variant-numeric:tabular-nums}
+.plot{position:relative;height:72px;margin-top:14px;touch-action:pan-y;border-bottom:1px solid var(--line)}
+.plot svg{width:100%;height:100%;display:block;overflow:visible}
+.plot path{vector-effect:non-scaling-stroke;stroke-linejoin:round}
+.plot u{position:absolute;top:0;bottom:0;width:1px;background:var(--mut)}
+.timer{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:12px}
+button,input,select,textarea{font:inherit;color:inherit;background:transparent;border:1px solid var(--line);border-radius:10px}
+button{min-height:44px;padding:0 14px;cursor:pointer}
+.timer button{min-height:40px;padding:0 12px}
+button.main,.days button[aria-pressed=true]{background:var(--on);border-color:var(--on);color:#fff}
 button.del{color:var(--bad)}
 button:disabled{opacity:.5}
-input,select{min-height:44px;padding:0 8px}
-input[type=checkbox]{min-height:0;width:20px;height:20px;vertical-align:-4px}
-select option{color:#182126;background:#fff}
-textarea{width:100%;min-height:260px;padding:10px;font:14px/1.45 ui-monospace,monospace;tab-size:2;white-space:pre;overflow:auto}
-pre{margin:8px 0 0;max-height:260px;overflow:auto;font:13px/1.4 ui-monospace,monospace;white-space:pre-wrap;overflow-wrap:anywhere}
-summary{cursor:pointer;min-height:44px;display:flex;align-items:center;gap:8px;color:var(--mut)}
+:focus-visible{outline:3px solid var(--ser);outline-offset:2px}
+input,select{min-height:44px;padding:0 10px}
+input[type=checkbox]{min-height:0;width:20px;height:20px;vertical-align:-4px;accent-color:var(--on)}
+select option{color:#12201f;background:#fff}
+textarea{width:100%;min-height:280px;padding:12px;font:14px/1.5 ui-monospace,monospace;tab-size:2;white-space:pre;overflow:auto;background:var(--soft)}
+pre{margin:8px 0 0;padding:12px;border-radius:10px;background:var(--soft);max-height:280px;overflow:auto;font:13px/1.45 ui-monospace,monospace;white-space:pre-wrap;overflow-wrap:anywhere}
+pre:empty{display:none}
+summary{cursor:pointer;min-height:44px;display:flex;align-items:center;justify-content:space-between;font-weight:550;list-style:none}
 summary::-webkit-details-marker{display:none}
-summary::before{content:'\25b8'}
-details[open]>summary::before{content:'\25be'}
-.mut+details{margin-top:8px;border-top:1px solid var(--line)}
-.rule .del{margin-left:auto}
-.rule input[type=time]{max-width:112px}
-.row{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center;margin:8px 0}
-.rule{border:1px solid var(--line);border-radius:8px;padding:8px 12px;margin:8px 0}
+summary::after{content:"";width:8px;height:8px;margin:0 6px 4px;border:solid var(--mut);border-width:0 2px 2px 0;transform:rotate(45deg)}
+details[open]>summary::after{transform:rotate(225deg);margin-bottom:-4px}
+#list details{margin:10px 0 -10px;border-top:1px solid var(--line)}
+#list form{padding-bottom:12px}
+main>section{padding:8px 18px}
+.row{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center;margin:10px 0}
+.rule{background:var(--soft);border-radius:12px;padding:4px 12px 8px;margin:8px 0}
+.rule .del{margin-left:auto;border:0}
+.rule input[type=time]{width:112px}
 .days{display:flex;gap:4px}
-.days button{min-height:40px;min-width:38px;padding:0}
-.grow{flex:1 1 180px;min-width:0}
+.days button{flex:1;min-width:0;padding:0;background:var(--card)}
+.grow{flex:1 1 170px;min-width:0}
+#msg{position:fixed;left:16px;right:16px;bottom:calc(16px + env(safe-area-inset-bottom));z-index:2;max-width:480px;margin:auto;padding:12px 16px;border-radius:12px;background:var(--fg);color:var(--bg);box-shadow:0 8px 30px #0005}
+#msg:empty{display:none}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
 </style>
 </head>
 <body>
 <main>
-<h1>mFi mPower</h1>
-<div id="info" class="mut">…</div>
-<div id="msg" role="status"></div>
-<button id="first" class="main" hidden data-t="first" style="width:100%;margin:0 0 12px"></button>
+<header><div><h1 data-t="total"></h1><div id="total">–</div></div><div id="clock" class="mut"></div></header>
+<button id="first" class="main" hidden data-t="first" style="width:100%;margin:0 0 14px"></button>
 <div id="list"></div>
 <section><details id="scr"><summary data-t="scripts"></summary>
-<p class="mut" data-t="scrhelp"></p><p class="mut" id="safe" hidden data-t="safe"></p>
+<p class="mut" data-t="scrhelp"></p><p id="safe" hidden data-t="safe"></p>
 <div id="slist"></div>
-<div class="row"><input id="sname" class="grow" maxlength="28" placeholder="light.lua" aria-label="name"><button id="snew" data-t="newscr"></button></div>
+<div class="row"><input id="sname" class="grow" maxlength="28" placeholder="light.lua" autocapitalize="off" aria-label="name"><button id="snew" data-t="newscr"></button></div>
 <div id="edit" hidden>
-<h2 id="ename"></h2>
+<h2 id="ename" style="margin:16px 0 8px"></h2>
 <textarea id="code" spellcheck="false" autocapitalize="off" aria-label="code"></textarea>
 <label class="row"><span><input type="checkbox" id="auto"> <span data-t="auto"></span></span></label>
 <div class="row"><button class="main" id="ssave" data-t="save"></button><button id="srun"></button><button class="del" id="sdel" data-t="del"></button></div>
@@ -63,30 +92,36 @@ details[open]>summary::before{content:'\25be'}
 </div></details></section>
 <section><details id="sys"><summary data-t="system"></summary>
 <div id="sinfo" class="mut"></div>
-<form id="pw" class="row"><input type="text" name="u" value="mfi" autocomplete="username" hidden><input type="password" name="p" class="grow" minlength="8" maxlength="100" required autocomplete="new-password" data-p="newpw"><button data-t="setpw"></button></form>
+<form id="pw" class="row"><input type="text" name="u" value="mfi" autocomplete="username" hidden><input type="password" name="k" class="grow" maxlength="64" autocomplete="off" hidden data-p="apikey"><input type="password" name="p" class="grow" minlength="8" maxlength="100" required autocomplete="new-password" data-p="newpw"><button data-t="setpw"></button></form>
 <form id="tz" class="row"><input name="z" class="grow" maxlength="60" required data-p="tz" autocapitalize="off"><button data-t="settz"></button></form>
 <div class="row"><button id="showlog" data-t="log"></button><button id="reboot" class="del" data-t="reboot"></button></div>
-<pre id="syslog" hidden></pre>
+<pre id="syslog"></pre>
 </details></section>
 </main>
+<div id="msg" role="status"></div>
 <script>
 'use strict';
 var L={
-en:{days:['Mo','Tu','We','Th','Fr','Sa','Su'],set:'Settings',name:'Name',boot:'After a power cut',b_on:'switch on',b_off:'stay off',b_last:'as before',rules:'Calendar',add:'Add a time',from:'from',to:'to',active:'active',range:'only between dates',save:'Save',saved:'Saved.',del:'Delete',on:'On',off:'Off',total:'Total',month:'this month',clock:'strip clock',unset:'(not set, calendar waits)',down:'The strip does not answer, retrying…',denied:'Password needed.',
+en:{days:['Mo','Tu','We','Th','Fr','Sa','Su'],wd:['on Monday','on Tuesday','on Wednesday','on Thursday','on Friday','on Saturday','on Sunday'],set:'Settings',name:'Name',boot:'After a power cut',b_on:'switch on',b_off:'stay off',b_last:'as before',rules:'Calendar',add:'Add a time',from:'from',to:'to',active:'active',range:'only between dates',save:'Save',saved:'Saved',del:'Delete',total:'Now in total',month:'this month',unset:'clock not set, calendar waits',down:'The strip does not answer, retrying…',denied:'Password needed',
+on:'on',off:'off',turnon:'switches on',turnoff:'switches off',at:'at',manual:'No calendar',cal:'Calendar',until:'until',then:'then by calendar',cancel:'End now',onfor:'On for',offfor:'Off for',hist:'Power over the last day',peak:'peak',avg:'average',nohist:'The power chart starts to fill in a few minutes.',
 scripts:'Scripts',scrhelp:'Your own programs in Lua (.lua), ucode (.uc) or shell (.sh). They run on the strip with full rights.',safe:'The strip restarted soon after starting the scripts, so they were not started this time. Saving a script allows them again.',newscr:'New script',auto:'start after power-on',output:'Output',run:'Run',stop:'Stop',running:'running',badname:'Name: small letters, digits, - and _, ending in .lua, .uc or .sh',sure:'Delete it?',unsaved:'Discard unsaved changes?',
-system:'System',newpw:'New password',setpw:'Change password',pwok:'Password changed. The browser will ask for it.',tz:'Time zone',settz:'Set time zone',log:'Show log',reboot:'Restart the strip',sureboot:'Restart? The outlets may switch off for a moment.',booting:'Restarting, back in about 75 seconds.',nopw:'No password set yet: the API key works as the password.',first:'Set a password for changes',free:'free memory',nodays:'Choose at least one day.'},
-cs:{days:['Po','Út','St','Čt','Pá','So','Ne'],set:'Nastavení',name:'Název',boot:'Po výpadku proudu',b_on:'zapnout',b_off:'nechat vypnuté',b_last:'jako předtím',rules:'Kalendář',add:'Přidat čas',from:'od',to:'do',active:'platí',range:'jen mezi daty',save:'Uložit',saved:'Uloženo.',del:'Smazat',on:'Zapnuto',off:'Vypnuto',total:'Celkem',month:'tento měsíc',clock:'čas v zásuvce',unset:'(není nastavený, kalendář čeká)',down:'Zásuvka neodpovídá, zkouším znovu…',denied:'Je potřeba heslo.',
+system:'System',newpw:'New password',setpw:'Change password',pwok:'Password changed. The browser will ask for it.',tz:'Time zone',settz:'Set time zone',log:'Show log',reboot:'Restart the strip',sureboot:'Restart? The outlets may switch off for a moment.',booting:'Restarting, back in about 75 seconds',nopw:'No password set yet: the API key works as the password.',first:'Set a password for changes',apikey:'API key (first time only)',login:'Login name: mfi, or anything else',free:'free memory',nodays:'Choose at least one day'},
+cs:{days:['Po','Út','St','Čt','Pá','So','Ne'],wd:['v pondělí','v úterý','ve středu','ve čtvrtek','v pátek','v sobotu','v neděli'],set:'Nastavení',name:'Název',boot:'Po výpadku proudu',b_on:'zapnout',b_off:'nechat vypnuté',b_last:'jako předtím',rules:'Kalendář',add:'Přidat čas',from:'od',to:'do',active:'platí',range:'jen mezi daty',save:'Uložit',saved:'Uloženo',del:'Smazat',total:'Teď celkem',month:'tento měsíc',unset:'hodiny nejsou nastavené, kalendář čeká',down:'Zásuvka neodpovídá, zkouším znovu…',denied:'Je potřeba heslo',
+on:'zapnuto',off:'vypnuto',turnon:'zapne',turnoff:'vypne',at:'v',manual:'Bez kalendáře',cal:'Kalendář',until:'do',then:'pak podle kalendáře',cancel:'Ukončit',onfor:'Zapnout na',offfor:'Vypnout na',hist:'Příkon za poslední den',peak:'nejvíc',avg:'průměr',nohist:'Graf příkonu se začne plnit za pár minut.',
 scripts:'Skripty',scrhelp:'Vlastní programy v jazyce Lua (.lua), ucode (.uc) nebo shell (.sh). Běží přímo v zásuvce a mají plná práva.',safe:'Zásuvka se krátce po spuštění skriptů restartovala, proto se tentokrát nespustily. Uložením skriptu je znovu povolíš.',newscr:'Nový skript',auto:'spustit po zapnutí zásuvky',output:'Výstup',run:'Spustit',stop:'Zastavit',running:'běží',badname:'Název: malá písmena bez diakritiky, číslice, - a _, na konci .lua, .uc nebo .sh',sure:'Opravdu smazat?',unsaved:'Zahodit neuložené změny?',
-system:'Systém',newpw:'Nové heslo',setpw:'Změnit heslo',pwok:'Heslo je změněné. Prohlížeč se na něj zeptá.',tz:'Časové pásmo',settz:'Nastavit pásmo',log:'Zobrazit log',reboot:'Restartovat zásuvku',sureboot:'Restartovat? Zásuvky se mohou na chvíli vypnout.',booting:'Restartuji, zpátky asi za 75 vteřin.',nopw:'Heslo ještě není nastavené: jako heslo zatím platí API klíč.',first:'Nastavit heslo pro ovládání',free:'volná paměť',nodays:'Vyber aspoň jeden den.'}};
+system:'Systém',newpw:'Nové heslo',setpw:'Změnit heslo',pwok:'Heslo je změněné. Prohlížeč se na něj zeptá.',tz:'Časové pásmo',settz:'Nastavit pásmo',log:'Zobrazit log',reboot:'Restartovat zásuvku',sureboot:'Restartovat? Zásuvky se mohou na chvíli vypnout.',booting:'Restartuji, zpátky asi za 75 vteřin',nopw:'Heslo ještě není nastavené: jako heslo zatím platí API klíč.',first:'Nastavit heslo pro ovládání',apikey:'API klíč (jen poprvé)',login:'Přihlašovací jméno: mfi, nebo cokoli jiného',free:'volná paměť',nodays:'Vyber aspoň jeden den'}};
 if(/^cs/.test(navigator.language))document.documentElement.lang='cs';
-var lang=document.documentElement.lang,T=L[lang],cards={},$=function(i){return document.getElementById(i)};
+var lang=document.documentElement.lang,T=L[lang],cards={},now=null,hist=null,$=function(i){return document.getElementById(i)};
 document.querySelectorAll('[data-t]').forEach(function(e){e.textContent=T[e.dataset.t]});
 document.querySelectorAll('[data-p]').forEach(function(e){e.placeholder=T[e.dataset.p];e.setAttribute('aria-label',T[e.dataset.p])});
 // a phone that already had the API key may set the first password without typing the key
 var km=location.hash.match(/^#key=([0-9a-zA-Z]{8,64})$/);if(km){localStorage.mfiKey=km[1];history.replaceState(null,'',location.pathname)}
 function n(v,d){return v.toLocaleString(lang,{minimumFractionDigits:d,maximumFractionDigits:d})}
+function watts(v){return n(v,v<100?1:0)}
+function two(v){return(v<10?'0':'')+v}
+function hm(d){return two(d.getHours())+':'+two(d.getMinutes())}
 function el(tag,props,kids){var e=document.createElement(tag);Object.assign(e,props||{});(kids||[]).forEach(function(k){e.append(k)});return e}
-function say(t,ok){$('msg').textContent=t||'';$('msg').className=ok?'ok':''}
+var gone;function say(t,ok){clearTimeout(gone);$('msg').textContent=t||'';if(t)gone=setTimeout(say,ok?2500:7000)}
 // the browser itself asks for the password and remembers it
 function api(path,method,data,key){
   var o={method:method||'GET'};
@@ -96,11 +131,30 @@ function api(path,method,data,key){
 function act(b,p){say();if(b)b.disabled=true;return p.catch(function(e){say(e.message);throw e}).finally(function(){if(b)b.disabled=false})}
 function quiet(){}
 
+// --- the calendar, as the strip evaluates it ---
+function iso(d){return d.getFullYear()+'-'+two(d.getMonth()+1)+'-'+two(d.getDate())}
+function dayOk(r,d){var s=iso(d);return r.days.indexOf(d.getDay()||7)>=0&&(!r.from||s>=r.from&&s<=r.to)}
+function wanted(rules,d){
+  var t=hm(d),y=new Date(d.getFullYear(),d.getMonth(),d.getDate()-1),res=null;
+  for(var i=0;i<rules.length;i++){var r=rules[i];if(!r.enabled)continue;
+    if(r.on<r.off?dayOk(r,d)&&t>=r.on&&t<r.off:dayOk(r,d)&&t>=r.on||dayOk(r,y)&&t<r.off)return true;res=false}
+  return res
+}
+function next(rules,d){
+  var w=wanted(rules,d),edges=[];if(w==null)return null;
+  rules.forEach(function(r){if(r.enabled)edges.push(r.on,r.off)});edges.sort();
+  for(var k=0;k<9;k++)for(var i=0;i<edges.length;i++){
+    var e=new Date(d.getFullYear(),d.getMonth(),d.getDate()+k,+edges[i].slice(0,2),+edges[i].slice(3));
+    if(e>d&&wanted(rules,e)!=w)return{on:!w,at:e}}
+  return{on:w,at:null}
+}
+function when(e){return(iso(e)==iso(now)?'':T.wd[(e.getDay()||7)-1]+' ')+T.at+' '+hm(e)}
+
 function ruleBox(r,changed){
   r=r||{enabled:true,days:[1,2,3,4,5,6,7],on:'08:00',off:'16:00'};
   var en=el('input',{type:'checkbox',checked:r.enabled}),on=el('input',{type:'time',value:r.on,required:true}),off=el('input',{type:'time',value:r.off,required:true});
   var days=T.days.map(function(d,i){var b=el('button',{type:'button',textContent:d});b.setAttribute('aria-pressed',r.days.indexOf(i+1)>=0);b.onclick=function(){b.setAttribute('aria-pressed',b.getAttribute('aria-pressed')!='true');changed()};return b});
-  var rg=el('input',{type:'checkbox',checked:!!r.from}),f=el('input',{type:'date',value:r.from||''}),t=el('input',{type:'date',value:r.to||''}),dates=el('span',{className:'row',hidden:!r.from},[f,'–',t]);
+  var rg=el('input',{type:'checkbox',checked:!!r.from}),f=el('input',{type:'date',value:r.from||''}),t=el('input',{type:'date',value:r.to||''}),dates=el('span',{className:'row',hidden:!r.from},[f,t]);
   rg.onchange=function(){dates.hidden=!rg.checked;f.required=t.required=rg.checked};f.required=t.required=!!r.from;
   var del=el('button',{type:'button',className:'del',textContent:T.del});
   var box=el('div',{className:'rule'},[el('div',{className:'row'},[el('label',{},[en,' '+T.active]),del]),el('div',{className:'row'},[el('label',{},[T.from+' ',on]),el('label',{},[T.to+' ',off])]),el('div',{className:'days'},days),el('div',{className:'row'},[el('label',{},[rg,' '+T.range]),dates])]);
@@ -108,34 +162,67 @@ function ruleBox(r,changed){
   box.read=function(){var o={enabled:en.checked,days:days.map(function(b,i){return b.getAttribute('aria-pressed')=='true'?i+1:0}).filter(Boolean),on:on.value,off:off.value};if(!o.days.length)throw new Error(T.nodays);if(rg.checked){o.from=f.value;o.to=t.value}return o};
   return box
 }
+// power of one outlet over the last day: one series, so its card title names it
+function plot(id){
+  var line=el('u',{hidden:true}),area=el('div',{className:'plot',tabIndex:0}),l=el('span'),m=el('span'),r=el('span'),box=el('div',{},[area,el('div',{className:'ends'},[l,m,r])]),v=[],rest='';
+  function time(i){return new Date((hist.end-(v.length-1-i)*hist.step-hist.step/2)*1000)}
+  function pick(i){i=Math.max(0,Math.min(v.length-1,i));line.hidden=false;line.style.left=i/(v.length-1)*100+'%';m.textContent=hm(time(i))+' · '+watts(v[i])+' W';area.dataset.i=i}
+  area.onpointermove=area.onpointerdown=function(e){if(v.length<3)return;var b=area.getBoundingClientRect();pick(Math.round((e.clientX-b.left)/b.width*(v.length-1)))};
+  area.onpointerleave=area.onblur=function(){line.hidden=true;if(rest)m.textContent=rest};
+  area.onkeydown=function(e){var d={ArrowLeft:-1,ArrowRight:1}[e.key];if(d&&v.length>2){e.preventDefault();pick(line.hidden?v.length-1:+area.dataset.i+d)}};
+  box.draw=function(){
+    v=hist&&hist.watts[id-1]||[];area.hidden=v.length<3;
+    if(v.length<3){m.textContent=T.nohist;return}
+    var max=Math.max.apply(null,v),sum=v.reduce(function(a,b){return a+b},0),top=Math.max(max,1)*1.08;
+    var p=v.map(function(w,i){return(i?'L':'M')+(i/(v.length-1)*100).toFixed(2)+' '+(100-w/top*100).toFixed(2)}).join('');
+    area.innerHTML='<svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"><path d="'+p+'L100 100L0 100Z" fill="var(--ser)" opacity=".12"/><path d="'+p+'" fill="none" stroke="var(--ser)" stroke-width="2"/></svg>';
+    area.append(line);rest=T.peak+' '+watts(max)+' W · '+T.avg+' '+watts(sum/v.length)+' W';
+    area.setAttribute('role','img');area.setAttribute('aria-label',T.hist+': '+rest);l.textContent=hm(time(0));r.textContent=hm(time(v.length-1));if(line.hidden)m.textContent=rest
+  };
+  return box
+}
 function card(o){
-  var c=el('section'),h=el('h2'),w=el('div',{className:'w'}),b=el('button',{type:'button'}),sub=el('div',{className:'mut'}),name=el('input',{className:'grow',maxLength:40,required:true}),boot=el('select'),list=el('div'),add=el('button',{type:'button',textContent:T.add}),form=el('form'),dirty=false,last='';
+  var id=o.id,c=el('section'),h=el('h2'),w=el('div',{className:'w'}),b=el('button',{type:'button',className:'sw'}),sub=el('div',{className:'mut'}),why=el('span'),end=el('button',{type:'button',textContent:T.cancel}),today=el('div',{className:'today'}),ends=el('div',{className:'ends'},['0','6','12','18','24'].map(function(x){return el('span',{textContent:x})})),chart=plot(id),tl=el('span',{className:'mut'}),timer=el('div',{className:'timer'},[tl]),name=el('input',{className:'grow',maxLength:40,required:true}),boot=el('select'),list=el('div'),add=el('button',{type:'button',textContent:T.add}),save=el('button',{className:'main',textContent:T.save}),form=el('form'),dirty=false,last='',isOn=false;
+  b.setAttribute('role','switch');
   ['on','off','last'].forEach(function(v){boot.append(el('option',{value:v,textContent:T['b_'+v]}))});
   function changed(){dirty=true}
-  form.append(el('label',{className:'row'},[T.name,name]),el('label',{className:'row'},[T.boot,boot]),el('div',{className:'mut',textContent:T.rules}),list,el('div',{className:'row'},[add,el('button',{className:'main',textContent:T.save})]));
-  c.append(el('div',{className:'top'},[el('div',{},[h,w]),b]),sub,el('details',{},[el('summary',{textContent:T.set}),form]));$('list').append(c);
+  [[30,'30 min'],[60,'1 h'],[180,'3 h']].forEach(function(t){var x=el('button',{type:'button',textContent:t[1]});x.onclick=function(){act(x,api('/outlets/'+id,'PUT',{on:!isOn,minutes:t[0]})).then(c.show).catch(quiet)};timer.append(x)});
+  form.append(el('label',{className:'row'},[T.name,name]),el('label',{className:'row'},[T.boot,boot]),el('div',{className:'mut',textContent:T.rules}),list,el('div',{className:'row'},[add,save]));
+  c.append(el('div',{className:'top'},[el('div',{},[h,w]),b]),sub,el('div',{className:'why'},[why,end]),today,ends,chart,timer,el('details',{},[el('summary',{textContent:T.set}),form]));$('list').append(c);
   form.oninput=changed;add.onclick=function(){list.append(ruleBox(null,changed));changed()};
-  b.onclick=function(){act(b,api('/outlets/'+o.id,'PUT',{on:b.getAttribute('aria-pressed')!='true'})).then(c.show).catch(quiet)};
+  b.onclick=function(){act(b,api('/outlets/'+id,'PUT',{on:!isOn})).then(c.show).catch(quiet)};
+  end.onclick=function(){act(end,api('/outlets/'+id+'/hold','DELETE')).then(c.show).catch(quiet)};
   form.onsubmit=function(e){e.preventDefault();var d;try{d={name:name.value,boot:boot.value,rules:Array.from(list.children).map(function(x){return x.read()})}}catch(x){say(x.message);return}
-    act(form.lastChild.lastChild,api('/outlets/'+o.id+'/config','PUT',d)).then(function(x){dirty=false;last='';c.show(x);say(T.saved,true)}).catch(quiet)};
+    act(save,api('/outlets/'+id+'/config','PUT',d)).then(function(x){dirty=false;last='';c.show(x);say(T.saved,true)}).catch(quiet)};
+  c.chart=chart.draw;
   c.show=function(x){
-    h.textContent=x.id+'. '+x.name;w.textContent=n(x.power_w,1)+' W';
+    isOn=x.on;h.textContent=x.name;w.replaceChildren(watts(x.power_w),el('small',{textContent:'W'}));
     sub.textContent=n(x.voltage_v,0)+' V · '+n(x.current_a,2)+' A · '+T.month+' '+n(x.energy_month_kwh,2)+' kWh';
-    b.setAttribute('aria-pressed',x.on);b.textContent=x.on?T.on:T.off;
-    var s=JSON.stringify([x.name,x.boot,x.rules]);if(!dirty&&s!=last){last=s;name.value=x.name;boot.value=x.boot;list.replaceChildren.apply(list,x.rules.map(function(r){return ruleBox(r,changed)}))}
+    b.setAttribute('aria-checked',x.on);b.setAttribute('aria-label',x.name);tl.textContent=x.on?T.offfor:T.onfor;
+    var k=x.hold,nx=next(x.rules,now);end.hidden=!k;
+    if(k)why.textContent=(k.by?k.by+': ':'')+(k.on?T.on:T.off)+' '+T.until+' '+hm(new Date(+now+k.seconds_left*1000))+(nx?', '+T.then:'');
+    else why.textContent=!nx?T.manual:T.cal+(nx.at?': '+(nx.on?T.turnon:T.turnoff)+' '+when(nx.at):'');
+    today.hidden=ends.hidden=!nx;
+    if(nx){var parts=[],s=-1,d=now;for(var q=0;q<=96;q++){var on=q<96&&wanted(x.rules,new Date(d.getFullYear(),d.getMonth(),d.getDate(),0,q*15));if(on&&s<0)s=q;if(!on&&s>=0){var i=el('i');i.style.left=s/.96+'%';i.style.width=(q-s)/.96+'%';parts.push(i);s=-1}}
+      var mark=el('b');mark.style.left=(d.getHours()*60+d.getMinutes())/14.4+'%';parts.push(mark);today.replaceChildren.apply(today,parts)}
+    var j=JSON.stringify([x.name,x.boot,x.rules]);if(!dirty&&j!=last){last=j;name.value=x.name;boot.value=x.boot;list.replaceChildren.apply(list,x.rules.map(function(r){return ruleBox(r,changed)}))}
   };
   return c
 }
 function poll(){
-  fetch('/api/status').then(function(r){return r.json()}).then(function(s){
-    s.outlets.forEach(function(o){(cards[o.id]=cards[o.id]||card(o)).show(o)});
-    $('info').textContent=T.total+' '+n(s.outlets.reduce(function(a,o){return a+o.power_w},0),1)+' W · '+T.clock+' '+s.time.slice(11,16)+(s.time_synced?'':' '+T.unset)
-  }).catch(function(){$('info').textContent=T.down}).then(function(){setTimeout(poll,3000)})
+  (document.hidden?Promise.resolve():fetch('/api/status').then(function(r){return r.json()}).then(function(s){
+    now=new Date(s.time);
+    s.outlets.forEach(function(o){if(!cards[o.id]){cards[o.id]=card(o);cards[o.id].chart()}cards[o.id].show(o)});
+    $('total').replaceChildren(watts(s.outlets.reduce(function(a,o){return a+o.power_w},0)),el('small',{textContent:'W'}));
+    $('clock').textContent=s.time_synced?hm(now):T.unset
+  }).catch(function(){$('clock').textContent=T.down})).then(function(){setTimeout(poll,3000)})
 }
 poll();
+function loadHist(){if(!document.hidden)api('/history').then(function(h){hist=h;Object.keys(cards).forEach(function(i){cards[i].chart()})}).catch(quiet)}
+loadHist();setInterval(loadHist,120000);
 
 // --- scripts ---
-var cur=null,isNew=false,sdirty=false,sample='local mfi = require "mfi"\n\n-- '+(lang=='cs'?'každou minutu vypíše spotřebu zásuvky 1':'print the power of outlet 1 every minute')+'\nwhile true do\n  mfi.log(mfi.is_on(1), mfi.power(1) .. " W")\n  mfi.sleep(60)\nend\n';
+var cur=null,isNew=false,sdirty=false,sample='local mfi = require "mfi"\n\n-- '+(lang=='cs'?'každou minutu vypíše příkon zásuvky 1':'print the power of outlet 1 every minute')+'\nwhile true do\n  mfi.log(mfi.is_on(1), mfi.power(1) .. " W")\n  mfi.sleep(60)\nend\n';
 function scripts(){return act(null,api('/scripts')).then(function(r){
   $('safe').hidden=!r.safe_mode;
   $('slist').replaceChildren.apply($('slist'),r.scripts.map(function(s){var b=el('button',{type:'button',className:'grow',textContent:s.name+(s.running?' · '+T.running:'')});b.onclick=function(){if(!sdirty||confirm(T.unsaved))openScript(s.name)};return el('div',{className:'row'},[b])}))})}
@@ -154,12 +241,12 @@ $('sdel').onclick=function(){if(!confirm(T.sure))return;act(this,isNew?Promise.r
 // --- system ---
 var noPw=false;
 $('first').onclick=function(){$('sys').open=true;$('pw').p.focus();$('pw').scrollIntoView({block:'center'})};
-function sysinfo(){return api('/system').then(function(s){noPw=!s.password_set;$('first').hidden=!noPw;$('sinfo').textContent=s.system+' · Linux '+s.kernel+' · '+T.free+' '+n(s.memory_free_kb/1024,1)+' MB · Wi-Fi '+s.wifi_dbm+' dBm'+(s.password_set?'':' · '+T.nopw);$('tz').z.value=s.timezone}).catch(quiet)}
+function sysinfo(){return api('/system').then(function(s){noPw=!s.password_set;$('first').hidden=!noPw;$('sinfo').textContent=s.system+' · Linux '+s.kernel+' · '+T.free+' '+n(s.memory_free_kb/1024,1)+' MB · Wi-Fi '+s.wifi_dbm+' dBm'+' · '+(s.password_set?T.login:T.nopw);$('pw').k.hidden=!noPw||!!localStorage.mfiKey;$('tz').z.value=s.timezone}).catch(quiet)}
 sysinfo();
 $('sys').ontoggle=function(){if(this.open)sysinfo()};
-$('pw').onsubmit=function(e){e.preventDefault();var f=this;act(f.lastChild,api('/system/password','PUT',{password:f.p.value},noPw&&localStorage.mfiKey)).then(function(){noPw=false;$('first').hidden=true;localStorage.removeItem('mfiKey');f.p.value='';say(T.pwok,true)}).catch(quiet)};
+$('pw').onsubmit=function(e){e.preventDefault();var f=this;act(f.lastChild,api('/system/password','PUT',{password:f.p.value},noPw&&(localStorage.mfiKey||f.k.value.trim()))).then(function(){noPw=false;f.k.hidden=true;f.k.value='';$('first').hidden=true;localStorage.removeItem('mfiKey');f.p.value='';say(T.pwok,true)}).catch(quiet)};
 $('tz').onsubmit=function(e){e.preventDefault();act(this.lastChild,api('/system','PUT',{timezone:this.z.value.trim()})).then(function(){say(T.saved,true)}).catch(quiet)};
-$('showlog').onclick=function(){act(this,api('/system/log')).then(function(r){$('syslog').hidden=false;$('syslog').textContent=r.log;$('syslog').scrollTop=1e9}).catch(quiet)};
+$('showlog').onclick=function(){act(this,api('/system/log')).then(function(r){$('syslog').textContent=r.log;$('syslog').scrollTop=1e9}).catch(quiet)};
 $('reboot').onclick=function(){if(confirm(T.sureboot))act(this,api('/system/reboot','POST')).then(function(){say(T.booting,true)}).catch(quiet)};
 </script>
 </body>

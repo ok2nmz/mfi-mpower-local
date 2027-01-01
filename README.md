@@ -124,8 +124,10 @@ The strip still runs Linux 2.6.32 and an SSH server from 2008, and nobody patche
 Everything is set on the page at `http://ADDRESS:8081` and stays on the strip.
 
 - **Calendar**: up to 12 time windows per outlet, each with its own weekdays and, if you like, a date range. A window may run over midnight; it belongs to the day it starts on. The outlet is on inside any window and off outside. Switching by hand lasts until the next change.
+- **Timers**: on or off for 30 minutes, an hour or three, then back to the calendar. Without a calendar it goes back to the state before.
+- **Power chart** of the last 24 hours. It is kept in RAM and starts again after a restart.
 - **After a power cut**: on, off, or as before. `As before` needs about ten seconds to notice a change. Once the clock is set, the calendar takes over.
-- **Scripts** in Lua 5.4 (`.lua`), ucode (`.uc`) or shell (`.sh`), edited, started and stopped on the page, optionally started after power-on. Each may use 12 MB of address space and runs at low priority. If the strip restarts within three minutes of starting them, they stay off the next time, so a bad script cannot lock you out.
+- **Scripts** in Lua 5.4 (`.lua`), ucode (`.uc`) or shell (`.sh`), edited, started and stopped on the page, optionally started after power-on. Each may use 5 MB of address space and runs at low priority; about 10 MB are free in total, so several greedy scripts can still bring the strip to a restart. If the strip restarts within three minutes of starting them, they stay off the next time, so a bad script cannot lock you out.
 
 ```lua
 -- switch outlet 2 off when it has drawn less than 5 W for ten minutes
@@ -140,6 +142,16 @@ end
 
 The `mfi` module has `on(i)`, `off(i)`, `set(i, bool)`, `is_on(i)`, `power(i)`, `voltage(i)`, `current(i)`, `sleep(seconds)`, `log(...)` and `http(url [, body])`. HTTP only, no HTTPS.
 
+### Control from a home automation system
+
+Let the strip carry out the plan and let the other system only ask for exceptions, each with a time limit:
+
+```
+curl -X PUT -H "X-Api-Key: YOUR_KEY" -d '{"on":true,"minutes":15,"by":"home"}' http://ADDRESS:8081/api/outlets/1
+```
+
+Repeat it every few minutes while it should last. If the other system dies, the command runs out and the strip goes back to its own calendar, or to the state before. `hold` in the status shows who asked and how long it still lasts. If `hold` disappears early, somebody switched by hand or the strip restarted. `DELETE /api/outlets/1/hold` ends it at once.
+
 ### Password and API
 
 Reading the state is open to your network. Everything that changes something needs HTTP Basic login (any user name) or the API key. **Set a password on the page first.** Until then the API key works as the password. Five wrong attempts lock that address out for a minute.
@@ -149,7 +161,9 @@ The API key may switch outlets and change their settings, nothing else. Scripts 
 | | | Needs |
 |---|---|---|
 | `GET /api/status`, `/api/outlets/1`, `/api/system` | State | nothing |
-| `PUT /api/outlets/1` | `{"on":true}` | key or password |
+| `GET /api/history` | Average power every 5 minutes, 24 hours | nothing |
+| `PUT /api/outlets/1` | `{"on":true}`, optionally `minutes` (1 to 1440) and `by` | key or password |
+| `DELETE /api/outlets/1/hold` | Ends a timed command | key or password |
 | `PUT /api/outlets/1/config` | any of `name`, `boot` (`on`, `off`, `last`), `rules` | key or password |
 | `PUT /api/outlets/1/schedule` | `{"enabled":true,"on":"08:00","off":"16:00"}`, replaces all rules by one | key or password |
 | `GET /api/scripts`, `GET` `PUT` `DELETE /api/scripts/x.lua` | `{"code":"...","autostart":false}` | password |

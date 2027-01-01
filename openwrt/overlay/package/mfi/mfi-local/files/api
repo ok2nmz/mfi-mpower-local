@@ -8,7 +8,7 @@ import { readfile, writefile, stat, unlink, lsdir, mkdir, rmdir, popen, stdin } 
 import { sha256 } from 'digest';
 import * as ubus from 'ubus';
 import * as uci from 'uci';
-import { C, P, R, save, clean_rules, load_outlets } from 'mfi';
+import { C, P, R, save, clean_rules, load_outlets, load_hold } from 'mfi';
 
 const S = C + '/scripts', ROUNDS = 3000;
 const ip = getenv('REMOTE_ADDR') ?? '?', method = getenv('REQUEST_METHOD') ?? '';
@@ -37,14 +37,16 @@ function outlet(i, all, n) {
 	n ??= names();
 	let t = localtime(), e = split(trim(readfile(R + '/energy') ?? ''), ' ');
 	let month = e[0] == sprintf('%04d-%02d', t.year, t.mon) ? int(e[+i]) : 0;
-	let on = num('relay' + i, 0) == 1, o = all[i], r = o.rules[0];
+	let on = num('relay' + i, 0) == 1, o = all[i], r = o.rules[0], h = load_hold(i);
 	return {
 		id: +i, name: n[i] ?? 'Outlet ' + i, on, relay: on,
 		power_w: num('active_pwr' + i, 1), voltage_v: num('v_rms' + i, 1), current_a: num('i_rms' + i, 3), power_factor: num('pf' + i, 2),
 		energy_since_boot_kwh: kwh(num('cf_count' + i, 0)), energy_month_kwh: kwh(month),
 		// the first rule, as in earlier versions
 		schedule: { enabled: r?.enabled ?? false, on: r?.on ?? '08:00', off: r?.off ?? '16:00' },
-		rules: o.rules, boot: o.boot
+		rules: o.rules, boot: o.boot,
+		// a timed command in force; afterwards the calendar or the state before it applies
+		hold: h ? { on: h.on, seconds_left: max(0, h.until - clock(true)[0]), by: h.by } : null
 	};
 }
 
@@ -159,13 +161,39 @@ if ((m = match(path, /^\/outlets\/([1-3])$/)) && method == 'GET')
 if (m && writing) {
 	need('key');
 	let b = body(999);
-	only(b, [ 'on' ]);
+	only(b, [ 'on', 'minutes', 'by' ]);
 	if (type(b.on) != 'bool')
-		fail('400 Bad Request', 'expected {"on":true} or {"on":false}');
+		fail('400 Bad Request', 'expected {"on":true} or {"on":false}, optionally with "minutes" and "by"');
+	if (b.minutes != null && (type(b.minutes) != 'int' || b.minutes < 1 || b.minutes > 1440))
+		fail('400 Bad Request', 'minutes must be a whole number from 1 to 1440');
+	if (b.by != null && (type(b.by) != 'string' || !match(b.by, /^[A-Za-z0-9 ._-]{1,20}$/)))
+		fail('400 Bad Request', 'by: up to 20 letters or digits');
+	let hf = R + '/hold' + m[1], was = load_hold(m[1]);
+	if (b.minutes == null)
+		unlink(hf);
+	else if (!save(hf, sprintf('%J', { on: b.on, until: clock(true)[0] + b.minutes * 60, back: was ? was.back : num('relay' + m[1], 0) == 1, by: b.by ?? null })))
+		fail('500 Internal Server Error', 'could not save');
 	if (!writefile(P + '/output' + m[1], b.on ? '1' : '0'))
 		fail('500 Internal Server Error', 'the relay did not accept the change');
-	log(`outlet ${m[1]} set to ${b.on ? 'on' : 'off'}`);
+	// a renewal of the same timed command is not worth a line in the log
+	if (b.minutes == null || was?.on !== b.on)
+		log(`outlet ${m[1]} set to ${b.on ? 'on' : 'off'}${b.minutes ? ` for ${b.minutes} min` : ''}`);
 	reply('200 OK', outlet(m[1]));
+}
+if ((m = match(path, /^\/outlets\/([1-3])\/hold$/)) && method == 'DELETE') { // end a timed command now
+	need('key');
+	let h = load_hold(m[1]);
+	if (h) {
+		h.until = 0;
+		save(R + '/hold' + m[1], sprintf('%J', h));
+		log(`timed command of outlet ${m[1]} cancelled`);
+	}
+	reply('200 OK', outlet(m[1]));
+}
+if (path == '/history' && method == 'GET') {
+	let h = null;
+	try { h = json(readfile(R + '/history')); } catch (e) { }
+	reply('200 OK', h ?? { step: 300, end: 0, watts: [ [], [], [] ] });
 }
 if ((m = match(path, /^\/outlets\/([1-3])\/schedule$/)) && writing) { // one daily window, replaces all rules
 	need('key');
