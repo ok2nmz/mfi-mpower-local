@@ -26,9 +26,13 @@ stub_table:
 	nop
 	sync
 
-	# watchdog off, then hold Wi-Fi, Ethernet and USB in reset so that no DMA hits the new image
+	# watchdog to its longest period (about 20 s): a start that hangs before the new kernel takes
+	# over returns to the stock system by itself; then hold Wi-Fi, Ethernet and USB in reset so that no DMA hits the new image
 	lui	$17, 0xb806
-	sw	$0, 8($17)
+	li	$8, -1
+	sw	$8, 12($17)
+	li	$8, 3
+	sw	$8, 8($17)
 	lw	$8, 8($17)
 	lw	$18, 0x1c($17)
 	li	$9, 0x00002a20		# GE1 MAC, WMAC, GE0 MAC, USB host

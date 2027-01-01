@@ -28,6 +28,32 @@ index 6dd5ae1..8cda521 100644
 +  IMAGE/factory.bin := append-kernel | pad-to $$$$(BLOCKSIZE) | \
 +	append-rootfs | pad-rootfs-4k | check-size | mkubntimage-split
 +endef
+diff --git a/target/linux/ath79/image/lzma-loader/src/board.c b/target/linux/ath79/image/lzma-loader/src/board.c
+index ffe33cb..8d4a771 100644
+--- a/target/linux/ath79/image/lzma-loader/src/board.c
++++ b/target/linux/ath79/image/lzma-loader/src/board.c
+@@ -28,12 +28,21 @@
+ #define UART_READ(r)		READREG(UART_BASE + 4 * (r))
+ #define UART_WRITE(r,v)		WRITEREG(UART_BASE + 4 * (r), (v))
+ 
++#ifdef CONFIG_BOARD_UBNT_MPOWER_TRIAL
++/* The AR933x UART has no 16550 LSR: waiting for it would hang forever */
++void board_putc(int ch)
++{
++	UART_WRITE(0, (ch & 0xff) | 0x200);
++	while (!(UART_READ(0) & 0x200));
++}
++#else
+ void board_putc(int ch)
+ {
+ 	while (((UART_READ(UART_LSR)) & UART_LSR_THRE) == 0);
+ 	UART_WRITE(UART_TX, ch);
+ 	while (((UART_READ(UART_LSR)) & UART_LSR_THRE) == 0);
+ }
++#endif
+ 
+ #ifdef CONFIG_BOARD_TL_WR1043ND_V1
+ static void tlwr1043nd_init(void)
 diff --git a/target/linux/ath79/image/tiny-ubnt.mk b/target/linux/ath79/image/tiny-ubnt.mk
 index 77940ed..05d75e2 100644
 --- a/target/linux/ath79/image/tiny-ubnt.mk

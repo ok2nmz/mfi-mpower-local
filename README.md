@@ -106,12 +106,11 @@ curl -X PUT -H "X-Api-Key: YOUR_KEY" -d '{"on":true}' http://192.168.1.50:8081/a
 
 The strip still runs Linux 2.6.32 and an SSH server from 2008, and nobody patches them. This project does not change that. Keep the strip on a separate IoT network and never expose it to the internet. The API is plain HTTP, so anyone who can capture traffic on that network can read the key.
 
-## Newer system (experimental)
+## Newer system: OpenWrt (experimental)
 
-> **Not tested on a real 3-port strip yet. Do not flash it unless you can open the strip and recover it over UART or SPI.** The 3-port has no Ethernet, so if Wi-Fi does not come up there is no other way in.
+> **Tested on one strip: EU 3-port mPower (P3E, board 0xe653) with stock firmware 2.1.11.** It booted from flash, joined the Wi-Fi, took over the settings, switched and metered all three outlets and kept everything over a restart. It has only run for hours so far, not months. The US 3-port and other models are untested. The 3-port has no Ethernet, so if Wi-Fi does not come up, the only way back is to open the strip and use UART or SPI. Do the trial start from RAM first.
 
-[`openwrt/`](openwrt) builds OpenWrt 25.12.6 (Linux 6.12) for the 3-port mPower with the same page and API as above. GitHub Actions builds the image and runs its programs against a simulated strip. That covers settings, API and schedules, but not booting, Wi-Fi, relays or metering.
-
+[`openwrt/`](openwrt) builds OpenWrt 25.12.6 (Linux 6.12) for the 3-port mPower with the same page and API as above. The image that was tested is under [Releases](https://github.com/ok2nmz/mfi-mpower-local/releases). GitHub Actions also builds every change and runs its programs against a simulated strip.
 - On first boot it takes over the Wi-Fi, password, SSH key, names, schedules and API key from the stock settings partition, which it never writes. The image itself contains no credentials.
 - If the Wi-Fi is gone for about ten minutes, it opens the network `mFi rescue XXXX` for ten minutes at a time. The password is your API key and the strip is at `192.168.2.20`.
 - If no stock settings are found, the rescue password, the API key and the root password are the Wi-Fi MAC address: 12 lowercase characters without colons. Anyone nearby can see that address, so change them right away.
@@ -122,8 +121,20 @@ The strip still runs Linux 2.6.32 and an SSH server from 2008, and nobody patche
 
 ### Trial start from RAM
 
-The build also makes a trial variant that [`ramboot`](openwrt/trial/ramboot.c) starts from the running stock firmware **without writing to flash**. All of flash is read-only in the trial system. If it finds no Wi-Fi within five minutes it restarts, and any restart or power cycle returns to the stock firmware. This part has not run on hardware yet either.
+[`ramboot`](openwrt/trial/ramboot.c) starts a trial variant from the running stock firmware **without writing to flash**. All of flash is read-only in the trial system, and any restart or power cycle returns to the stock firmware. If the trial finds no Wi-Fi within about five minutes it is meant to restart by itself; that part is not proven on hardware. If nothing happens for ten minutes, unplug the strip for a few seconds.
 
+`ramboot check` loads and verifies the image and changes nothing. `ramboot go` starts it. Both take the kernel size and checksum, the root file system size and checksum (32-bit FNV-1a, hexadecimal), and read both files from standard input, kernel first.
+
+### Writing it to flash
+
+1. Make a full backup (step 3 above) and keep it on your computer.
+2. Move anything important to another socket. Use power that will not fail.
+3. Copy `...-squashfs-factory.bin` to `/tmp/fwupdate.bin` on the strip and compare its checksum.
+4. Run `/sbin/fwupdate.real -c; echo $?`. It only checks the file and must print `0`.
+5. Start the stock upgrade routine detached, because it stops the Wi-Fi: `/usr/etc/syswrapper.sh upgrade2 </dev/null >/dev/null 2>&1 &`
+6. Do not touch the strip for ten minutes. It took under three minutes here.
+
+Use `syswrapper.sh upgrade2`, not `fwupdate -m`: on 2.1.11 that script only sets a marker that nothing reads, and restarts.
 The board support and relay driver come from [siujacky/unifi-mfi-socket](https://github.com/siujacky/unifi-mfi-socket), whose documentation records hardware tests only on the 8-port US model. Everything in `openwrt/` is GPL-2.0.
 ## Related projects
 
