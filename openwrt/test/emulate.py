@@ -187,11 +187,20 @@ def put(path, body):
 
 
 relay1 = lambda v: (lambda: relay(1) == v)
+# The schedule taken over from the stock firmware (8:00 to 16:00) may have switched outlet 1 on already,
+# depending on when the test runs. Start from off, so that "on" below proves the new schedule was applied.
+put("outlets/1/schedule", '{"enabled":true,"on":"%s","off":"%s"}' % (hhmm(60), hhmm(-60)))
+check("start outside the window: off", wait(lambda: relay(1) == "0" and r.read("tmp/run/mfi/applied1").strip() == "0"))
 check("schedule saved", '"enabled": true' in put("outlets/1/schedule", '{"enabled":true,"on":"%s","off":"%s"}' % (hhmm(-60), hhmm(60))))
 check("inside the window: on", wait(relay1("1")))
 put("outlets/1", '{"on":false}')
 time.sleep(7)
 check("manual switch is kept", relay1("0")())
+put("outlets/1/schedule", '{"enabled":true,"on":"%s","off":"%s"}' % (hhmm(-60), hhmm(60)))
+put("outlets/1", '{"on":false}')
+time.sleep(7)
+check("manual switch right after saving the schedule is kept", relay1("0")())
+put("outlets/1", '{"on":true}')
 put("outlets/1/schedule", '{"enabled":true,"on":"%s","off":"%s"}' % (hhmm(60), hhmm(-60)))
 time.sleep(1)
 put("outlets/1/schedule", '{"enabled":true,"on":"%s","off":"%s"}' % (hhmm(-120), hhmm(-60)))

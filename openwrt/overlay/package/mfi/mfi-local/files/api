@@ -8,7 +8,7 @@ import { readfile, writefile, stat, unlink, lsdir, mkdir, rmdir, popen, stdin } 
 import { sha256 } from 'digest';
 import * as ubus from 'ubus';
 import * as uci from 'uci';
-import { C, P, R, save, clean_rules, load_outlets, load_hold } from 'mfi';
+import { C, P, R, save, wanted, clean_rules, load_outlets, load_hold } from 'mfi';
 
 const S = C + '/scripts', ROUNDS = 3000;
 const ip = getenv('REMOTE_ADDR') ?? '?', method = getenv('REQUEST_METHOD') ?? '';
@@ -175,6 +175,13 @@ if (m && writing) {
 		unlink(hf);
 	else if (!save(hf, sprintf('%J', { on: b.on, until: clock(true)[0] + b.minutes * 60, back: was ? was.back : num('relay' + m[1], 0) == 1, by: b.by ?? null })))
 		fail('500 Internal Server Error', 'could not save');
+	// A calendar saved a moment ago that mfi-rules has not applied yet counts as applied:
+	// the manual switch came later and lasts until the next change.
+	let mark = R + '/applied' + m[1];
+	if (b.minutes == null && !stat(mark) && stat(R + '/synced') && localtime().year >= 2026) {
+		let w = wanted(load_outlets()[m[1]].rules, time());
+		w != null && writefile(mark, w ? '1' : '0');
+	}
 	if (!writefile(P + '/output' + m[1], b.on ? '1' : '0'))
 		fail('500 Internal Server Error', 'the relay did not accept the change');
 	// a renewal of the same timed command is not worth a line in the log
