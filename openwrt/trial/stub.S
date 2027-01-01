@@ -2,6 +2,7 @@
 # Runs uncached, from a page that is never a target. Everything of the old kernel is lost here.
 	.set	noreorder
 	.set	noat
+	.set	mips32r2
 	.section .rodata
 	.align	2
 	.globl	stub_start
