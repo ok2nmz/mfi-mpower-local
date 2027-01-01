@@ -110,14 +110,60 @@ The strip still runs Linux 2.6.32 and an SSH server from 2008, and nobody patche
 
 > **Tested on one strip: EU 3-port mPower (P3E, board 0xe653) with stock firmware 2.1.11.** It booted from flash, joined the Wi-Fi, took over the settings, switched and metered all three outlets and kept everything over a restart. It has only run for hours so far, not months. The US 3-port and other models are untested. The 3-port has no Ethernet, so if Wi-Fi does not come up, the only way back is to open the strip and use UART or SPI. Do the trial start from RAM first.
 
-[`openwrt/`](openwrt) builds OpenWrt 25.12.6 (Linux 6.12) for the 3-port mPower with the same page and API as above. The image that was tested is under [Releases](https://github.com/ok2nmz/mfi-mpower-local/releases). GitHub Actions also builds every change and runs its programs against a simulated strip.
+[`openwrt/`](openwrt) builds OpenWrt 25.12.6 (Linux 6.12) for the 3-port mPower with a bigger version of the page and API above: a calendar, a power-on state, a password and your own scripts. An image that was tested is under [Releases](https://github.com/ok2nmz/mfi-mpower-local/releases); v0.1.0 is older than the features below. GitHub Actions also builds every change and runs its programs against a simulated strip.
 - On first boot it takes over the Wi-Fi, password, SSH key, names, schedules and API key from the stock settings partition, which it never writes. The image itself contains no credentials.
 - If the Wi-Fi is gone for about ten minutes, it opens the network `mFi rescue XXXX` for ten minutes at a time. The password is your API key and the strip is at `192.168.2.20`.
 - If no stock settings are found, the rescue password, the API key and the root password are the Wi-Fi MAC address: 12 lowercase characters without colons. Anyone nearby can see that address, so change them right away.
-- Outlets without a schedule are switched on after a restart.
+- Out of the box all outlets are switched on after a restart and the calendar is empty.
 - Do not touch the reset button while plugging the strip in. The bootloader then erases the stock settings, and with them the Wi-Fi that the new system would take over.
 - There is no over-current protection in software.
 - SSH login is `root` instead of `ubnt`.
+
+### What it can do
+
+Everything is set on the page at `http://ADDRESS:8081` and stays on the strip.
+
+- **Calendar**: up to 12 time windows per outlet, each with its own weekdays and, if you like, a date range. A window may run over midnight; it belongs to the day it starts on. The outlet is on inside any window and off outside. Switching by hand lasts until the next change.
+- **After a power cut**: on, off, or as before. `As before` needs about ten seconds to notice a change. Once the clock is set, the calendar takes over.
+- **Scripts** in Lua 5.4 (`.lua`), ucode (`.uc`) or shell (`.sh`), edited, started and stopped on the page, optionally started after power-on. Each may use 12 MB of address space and runs at low priority. If the strip restarts within three minutes of starting them, they stay off the next time, so a bad script cannot lock you out.
+
+```lua
+-- switch outlet 2 off when it has drawn less than 5 W for ten minutes
+local mfi = require "mfi"
+local low = 0
+while true do
+  low = (mfi.is_on(2) and mfi.power(2) < 5) and low + 1 or 0
+  if low >= 10 then mfi.off(2); mfi.log("outlet 2 off"); low = 0 end
+  mfi.sleep(60)
+end
+```
+
+The `mfi` module has `on(i)`, `off(i)`, `set(i, bool)`, `is_on(i)`, `power(i)`, `voltage(i)`, `current(i)`, `sleep(seconds)`, `log(...)` and `http(url [, body])`. HTTP only, no HTTPS.
+
+### Password and API
+
+Reading the state is open to your network. Everything that changes something needs HTTP Basic login (any user name) or the API key. **Set a password on the page first.** Until then the API key works as the password. Five wrong attempts lock that address out for a minute.
+
+The API key may switch outlets and change their settings, nothing else. Scripts run as root, so they always need the password. It travels unencrypted, so do not reuse one.
+
+| | | Needs |
+|---|---|---|
+| `GET /api/status`, `/api/outlets/1`, `/api/system` | State | nothing |
+| `PUT /api/outlets/1` | `{"on":true}` | key or password |
+| `PUT /api/outlets/1/config` | any of `name`, `boot` (`on`, `off`, `last`), `rules` | key or password |
+| `PUT /api/outlets/1/schedule` | `{"enabled":true,"on":"08:00","off":"16:00"}`, replaces all rules by one | key or password |
+| `GET /api/scripts`, `GET` `PUT` `DELETE /api/scripts/x.lua` | `{"code":"...","autostart":false}` | password |
+| `POST /api/scripts/x.lua/start`, `/stop` | | password |
+| `PUT /api/system` | `{"timezone":"CET-1CEST,M3.5.0,M10.5.0/3"}` | password |
+| `PUT /api/system/password` | `{"password":"..."}` | password |
+| `GET /api/system/log`, `POST /api/system/reboot` | | password |
+
+```
+curl -u mfi -X PUT -H "Content-Type: application/json" http://ADDRESS:8081/api/outlets/1/config \
+  -d '{"boot":"off","rules":[{"enabled":true,"days":[1,2,3,4,5],"on":"08:00","off":"16:00"}]}'
+```
+
+Days are 1 (Monday) to 7 (Sunday).
 
 ### Trial start from RAM
 
@@ -135,7 +181,8 @@ The strip still runs Linux 2.6.32 and an SSH server from 2008, and nobody patche
 6. Do not touch the strip for ten minutes. It took under three minutes here.
 
 Use `syswrapper.sh upgrade2`, not `fwupdate -m`: on 2.1.11 that script only sets a marker that nothing reads, and restarts.
-The board support and relay driver come from [siujacky/unifi-mfi-socket](https://github.com/siujacky/unifi-mfi-socket), whose documentation records hardware tests only on the 8-port US model. Everything in `openwrt/` is GPL-2.0.
+The board support and relay driver come from [siujacky/unifi-mfi-socket](https://github.com/siujacky/unifi-mfi-socket), whose documentation records hardware tests only on the 8-port US model. Everything in `openwrt/` is GPL-2.0. Lua is downloaded from lua.org during the build and is MIT licensed.
+
 ## Related projects
 
 - [magcode/mpower-tools](https://github.com/magcode/mpower-tools): MQTT client and boot state for the stock firmware

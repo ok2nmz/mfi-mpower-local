@@ -1,0 +1,145 @@
+#!/usr/bin/ucode
+// SPDX-License-Identifier: GPL-2.0-or-later
+// State after power-on, calendar rules and the user's own scripts.
+'use strict';
+import { readfile, writefile, stat, unlink, lsdir, mkdir } from 'fs';
+import * as uloop from 'uloop';
+import * as ubus from 'ubus';
+import { C, P, R, save, wanted, load_outlets } from 'mfi';
+
+const IDS = [ '1', '2', '3' ], S = C + '/scripts', MARK = C + '/scripts.starting';
+const LANG = { lua: '/usr/bin/lua', uc: '/usr/bin/ucode', sh: '/bin/sh' };
+let running = {}, seen = {}, safe = false;
+
+function log(msg) { system([ 'logger', '-t', 'mfi-rules', msg ]); }
+function relay(i) { return trim(readfile(P + '/relay' + i) ?? ''); }
+function last() { try { return json(readfile(C + '/last.json')) ?? {}; } catch (e) { return {}; } }
+
+mkdir(R);
+mkdir(S, 0700);
+for (let n = 0; n < 30 && !stat(P + '/output1'); n++)
+	sleep(1000);
+
+if (!stat(R + '/booted')) {
+	let all = load_outlets(), was = last();
+	for (let i in IDS) {
+		let on = all[i].boot == 'last' ? was[i] ?? true : all[i].boot == 'on';
+		writefile(P + '/clear_ae' + i, '1');
+		writefile(P + '/output' + i, on ? '1' : '0');
+	}
+	writefile(R + '/booted', '1');
+}
+
+function rules() {
+	let all = load_outlets(), was = last(), dirty = false;
+	// without network time the year is wrong: leave the outlets alone
+	let synced = stat(R + '/synced') && localtime().year >= 2026;
+	for (let i in IDS) {
+		let f = R + '/applied' + i, now = relay(i);
+		if (synced) {
+			let w = wanted(all[i].rules, time());
+			if (w == null)
+				stat(f) && unlink(f);
+			// act only when the wanted state changes, so a manual switch lasts until then
+			else if (trim(readfile(f) ?? '') != (w ? '1' : '0') && writefile(P + '/output' + i, w ? '1' : '0')) {
+				writefile(f, w ? '1' : '0');
+				log(`outlet ${i} -> ${w ? 'on' : 'off'}`);
+			}
+		}
+		// remember the state once it has lasted two rounds, to spare the flash
+		if (all[i].boot == 'last' && now != '' && now == seen[i] && was[i] !== (now == '1')) {
+			was[i] = now == '1';
+			dirty = true;
+		}
+		seen[i] = now;
+	}
+	dirty && save(C + '/last.json', sprintf('%J\n', was));
+}
+
+function logfile(name) { return R + '/script-' + name + '.log'; }
+
+function trim_logs() {
+	for (let name in keys(running)) {
+		let st = stat(logfile(name));
+		if (st?.size > 16384)
+			writefile(logfile(name), substr(readfile(logfile(name)), -4096));
+	}
+}
+
+function start(name) {
+	let m = match(name, /^[a-z0-9_-]{1,24}\.(lua|uc|sh)$/);
+	if (!m || !stat(S + '/' + name))
+		return 'no such script';
+	if (running[name])
+		return 'already running';
+	writefile(logfile(name), '');
+	// limited memory and low priority: a runaway script must not take the strip down
+	let p = uloop.process('/bin/sh', [ '-c', 'ulimit -v 12288; exec nice -n 10 "$0" "$1" >>"$2" 2>&1 </dev/null',
+			LANG[m[1]], S + '/' + name, logfile(name) ],
+		{ PATH: '/usr/sbin:/usr/bin:/sbin:/bin', HOME: '/root', TZ: trim(readfile('/etc/TZ') ?? 'UTC0') },
+		function(code) {
+			delete running[name];
+			unlink(R + '/script-' + name + '.pid');
+			log(`script ${name} ended with ${code}`);
+		});
+	if (!p)
+		return 'could not start';
+	running[name] = { pid: p.pid(), handle: p, since: time() };
+	writefile(R + '/script-' + name + '.pid', '' + p.pid());
+	log(`script ${name} started`);
+	return null;
+}
+
+function stop(name) {
+	let r = running[name];
+	if (!r)
+		return 'not running';
+	system([ 'kill', '' + r.pid ]);
+	uloop.timer(3000, () => running[name]?.pid == r.pid && system([ 'kill', '-9', '' + r.pid ]));
+	return null;
+}
+
+// scripts left over from a daemon that died
+for (let f in lsdir(R, 'script-*.pid') ?? []) {
+	system([ 'kill', trim(readfile(R + '/' + f)) ]);
+	unlink(R + '/' + f);
+}
+
+uloop.init();
+let bus = ubus.connect();
+let answer = (e) => e ? { error: e } : { ok: true };
+bus && bus.publish('mfi', {
+	start: { args: { name: '' }, call: (req) => answer(start(req.args.name)) },
+	stop: { args: { name: '' }, call: (req) => answer(stop(req.args.name)) },
+	list: { args: {}, call: function(req) {
+		let out = {};
+		for (let n, r in running) out[n] = { pid: r.pid, seconds: time() - r.since };
+		return { running: out, safe };
+	} }
+});
+
+let tick;
+tick = uloop.timer(100, function() {
+	try { rules(); trim_logs(); } catch (e) { log('error: ' + e); }
+	tick.set(5000);
+});
+
+// If the strip went down within three minutes of starting them, leave the scripts off next time.
+if (!stat(R + '/autostarted'))
+	uloop.timer(20000, function() {
+		writefile(R + '/autostarted', '1');
+		let auto = filter(lsdir(S) ?? [], (n) => stat(S + '/' + n + '.auto'));
+		if (!length(auto))
+			return;
+		if (stat(MARK)) {
+			safe = true;
+			log('scripts not started: the strip restarted soon after starting them last time');
+			return;
+		}
+		writefile(MARK, '1');
+		for (let n in auto)
+			start(n);
+		uloop.timer(180000, () => unlink(MARK));
+	});
+
+uloop.run();

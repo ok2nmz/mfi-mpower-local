@@ -2,10 +2,10 @@
 """Run the built MIPS programs (busybox, uci, uhttpd, mfi-import) in a chroot under qemu-user,
 with plain files in place of the relay driver and the flash. Needs root and qemu-user-static.
 
-Covers the takeover of stock settings, the REST API, schedules, energy and the switch to the
-rescue network. It cannot cover Wi-Fi, relays, metering, flashing or booting.
+Covers the takeover of stock settings, the REST API, login, calendar, scripts, energy and the
+switch to the rescue network. It cannot cover Wi-Fi, relays, metering, flashing or booting.
 """
-import atexit, datetime, io, os, shutil, struct, subprocess, sys, tarfile, tempfile, time, zlib
+import atexit, base64, datetime, io, json, os, shutil, struct, subprocess, sys, tarfile, tempfile, time, zlib
 
 SRC, HERE = sys.argv[1], os.path.dirname(os.path.abspath(__file__))
 KEY, PSK, SSID = "0123456789abcdef0123456789abcdef", "p&ss='x y$1|\\2", "My IoT & co"
@@ -49,10 +49,12 @@ class Root:
         self.dir = tempfile.mkdtemp(prefix="mfi-")
         atexit.register(shutil.rmtree, self.dir, True)
         subprocess.run(["cp", "-a", SRC + "/.", self.dir], check=True)
-        for d in ("proc/power", "dev", "tmp", "tmp/run", "tmp/lock", "tmp/.uci", "sys/class/ieee80211/phy0"):
+        for d in ("proc/power", "dev", "tmp", "tmp/run", "tmp/run/ubus", "tmp/lock", "tmp/.uci", "sys/class/ieee80211/phy0"):
             os.makedirs(self.path(d), exist_ok=True)
         self.write("proc/mtd", 'dev:    size   erasesize  name\nmtd3: 00040000 00001000 "cfg"\nmtd4: 00010000 00001000 "art"\n')
         self.write("proc/uptime", "123.45 100.00\n")
+        self.write("proc/loadavg", "0.10 0.10 0.10 1/40 100\n")
+        self.write("proc/meminfo", "MemTotal: 26120 kB\nMemAvailable: 10000 kB\n")
         self.write("sys/class/ieee80211/phy0/macaddress", "02:00:00:aa:bb:cc\n")
         self.write("dev/mtd3", partition)
         for n in ("null", "urandom"):
@@ -145,7 +147,7 @@ check("energy of this month", r.read("etc/mfi/energy").split()[1:] == ["32", "64
 check("stock partition unchanged", open(r.path("dev/mtd3"), "rb").read() == cfg_partition() or os.path.getsize(r.path("dev/mtd3")) == 0x40000)
 check("temporary secrets removed", not os.path.exists(r.path("tmp/mfi-stock")))
 check("web server settings", (uci("uhttpd.main.listen_http"), uci("uhttpd.main.cgi_prefix")) == ("0.0.0.0:8081", "/api"))
-check("scripts parse", r.sh("for f in /www/api /usr/sbin/mfi-daemon /etc/init.d/mfi /etc/hotplug.d/ntp/50-mfi; do sh -n $f; done") == "")
+check("scripts parse", r.sh("for f in /www/api /usr/sbin/mfi-rules; do ucode -c -o /dev/null $f; done; for f in /usr/sbin/mfi-daemon /etc/init.d/mfi /etc/hotplug.d/ntp/50-mfi; do sh -n $f; done") == "")
 check("services enabled", all(os.path.lexists(r.path("etc/rc.d/" + s)) for s in ("S96mfi", "S50uhttpd", "S19dropbear", "S20network")), str(os.listdir(r.path("etc/rc.d"))))
 
 # --- damaged and empty partitions ---
@@ -158,10 +160,16 @@ check("no stock settings: client stays off", e.sh("uci -q get wireless.sta.disab
 check("no stock settings: key is the MAC address", e.sh("uci -q get wireless.rescue.key") == "020000aabbcc")
 check("no stock settings: root has a password", "root::" not in e.read("etc/shadow") and "root:$" in e.read("etc/shadow"), e.read("etc/shadow").split("\n")[0][:12])
 
-# --- daemon ---
+# --- daemons ---
+shutil.copy(os.path.join(HERE, "rules.uc"), r.path("tmp/rules.uc"))
+out = r.sh("TZ=CET-1CEST,M3.5.0,M10.5.0/3 ucode /tmp/rules.uc")
+check("calendar logic", "ALL OK" in out, out)
+r.start("/sbin/ubusd")
+time.sleep(1)
+rules = r.start("/usr/sbin/mfi-rules")
 d = r.start("/usr/sbin/mfi-daemon", MFI_STEP="1")
 check("outlets without a schedule go on", wait(lambda: r.read("proc/power/relay2") == "1\n" and r.read("proc/power/relay3") == "1\n"))
-time.sleep(4)
+time.sleep(7)
 check("no schedule before NTP", not os.path.exists(r.path("tmp/run/mfi/applied1")) and r.read("proc/power/relay1") == "0\n")
 r.sh("ACTION=stratum sh /etc/hotplug.d/ntp/50-mfi")
 
@@ -178,10 +186,10 @@ def put(path, body):
 
 
 relay1 = lambda v: (lambda: r.read("proc/power/relay1") == v + "\n")
-check("schedule saved", '"enabled":true' in put("outlets/1/schedule", '{"enabled":true,"on":"%s","off":"%s"}' % (hhmm(-60), hhmm(60))))
+check("schedule saved", '"enabled": true' in put("outlets/1/schedule", '{"enabled":true,"on":"%s","off":"%s"}' % (hhmm(-60), hhmm(60))))
 check("inside the window: on", wait(relay1("1")))
 put("outlets/1", '{"on":false}')
-time.sleep(4)
+time.sleep(7)
 check("manual switch is kept", relay1("0")())
 put("outlets/1/schedule", '{"enabled":true,"on":"%s","off":"%s"}' % (hhmm(60), hhmm(-60)))
 time.sleep(1)
@@ -193,10 +201,50 @@ check("turns on at the set minute", wait(relay1("1"), 75) and datetime.datetime.
 r.write("proc/power/cf_count2", "10\n")
 check("energy is added up", wait(lambda: r.read("tmp/run/mfi/energy").split()[2:3] == ["74"], 20), r.read("tmp/run/mfi/energy"))
 
+# --- password, calendar settings and scripts ---
+def call(method, path, body=None, pw=None, key=None, *extra):
+    a = ["curl", "-s", "-m", "20", "-w", "\n%{http_code}", "-X", method, "-H", "Content-Type: application/json"]
+    a += ["-d", json.dumps(body)] if body is not None else []
+    a += ["-H", "Authorization: Basic " + base64.b64encode(("mfi:" + pw).encode()).decode()] if pw else []
+    a += ["-H", "X-Api-Key: " + key] if key else []
+    text, code = subprocess.run(a + [*extra, "http://127.0.0.1:8081/api/" + path], stdout=subprocess.PIPE).stdout.decode().rsplit("\n", 1)
+    try:
+        return int(code), json.loads(text)
+    except ValueError:
+        return int(code), text
+
+
+PW = "correct horse: 1"
+check("scripts need the password", call("GET", "scripts")[0] == 401 and call("GET", "scripts", key=KEY)[0] == 403)
+check("the API key sets the first password", call("PUT", "system/password", {"password": PW}, key=KEY)[0] == 200)
+check("and only the first", call("PUT", "system/password", {"password": "another-one"}, key=KEY)[0] == 403)
+check("the API key is no longer the password", call("GET", "scripts", pw=KEY)[0] == 401)
+check("request from another page refused", call("PUT", "outlets/1", {"on": True}, PW, None, "-H", "Origin: http://evil.example")[0] == 403)
+code, o = call("PUT", "outlets/2/config", {"name": "Lamp", "boot": "last", "rules": [
+    {"enabled": True, "days": [6, 7], "on": "22:00", "off": "06:00", "from": "2027-01-01", "to": "2027-03-31"}, {"enabled": False, "on": "08:00", "off": "09:00"}]}, PW)
+check("calendar, name and power-on state saved", code == 200 and (o["name"], o["boot"], len(o["rules"]), o["rules"][0]["days"]) == ("Lamp", "last", 2, [6, 7]), o)
+check("bad rule refused", call("PUT", "outlets/2/config", {"rules": [{"enabled": True, "days": [8], "on": "08:00", "off": "09:00"}]}, PW)[0] == 400)
+call("PUT", "outlets/2/config", {"rules": []}, PW)
+call("PUT", "outlets/2", {"on": False}, PW)
+check("last state remembered", wait(lambda: '"2": false' in r.read("etc/mfi/last.json"), 25), r.read("etc/mfi/last.json"))
+check("script saved", call("PUT", "scripts/t.lua", {"code": 'local mfi = require "mfi"\nprint(_VERSION, 7 // 2, mfi.power(1))\nmfi.on(3)\nmfi.sleep(600)\n', "autostart": False}, PW)[0] == 200)
+call("PUT", "outlets/3", {"on": False}, PW)
+check("script started", call("POST", "scripts/t.lua/start", {}, PW)[0] == 200)
+check("script runs in Lua 5.4 and switches", wait(lambda: "Lua 5.4\t3\t6.25" in call("GET", "scripts/t.lua", pw=PW)[1]["log"] and r.read("proc/power/relay3") == "1\n"), call("GET", "scripts/t.lua", pw=PW))
+check("script stopped", call("POST", "scripts/t.lua/stop", {}, PW)[0] == 200 and wait(lambda: not call("GET", "scripts/t.lua", pw=PW)[1]["running"]))
+check("script deleted", call("DELETE", "scripts/t.lua", pw=PW)[0] == 200 and not os.path.exists(r.path("etc/mfi/scripts/t.lua")))
+stop(rules)
+r.sh("rm -f /var/run/mfi/booted; echo 1 > /proc/power/output2")
+rules = r.start("/usr/sbin/mfi-rules")
+check("outlet 2 starts as it was", wait(lambda: r.read("proc/power/relay2") == "0\n"))
+for i in range(5):
+    call("GET", "scripts", pw="wrong-%d-wrong" % i)
+check("locked after five wrong passwords", call("GET", "scripts", pw=PW)[0] == 429 and call("GET", "status")[0] == 200)
+
 # --- Wi-Fi lost, then back ---
 os.remove(r.path("tmp/online"))
 check("rescue network opens", wait(lambda: uci("wireless.rescue.disabled") == "0" and uci("wireless.sta.disabled") == "1", 110))
-check("schedules run on in rescue mode", d.poll() is None)
+check("schedules run on in rescue mode", d.poll() is None and rules.poll() is None)
 check("returns to the normal Wi-Fi", wait(lambda: uci("wireless.sta.disabled") == "0" and uci("wireless.rescue.disabled") == "1", 110))
 stop(d)
 r.sh("uci set wireless.sta.disabled=1; uci set wireless.rescue.disabled=0; uci commit wireless; rm -f /var/run/mfi/started")

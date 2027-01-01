@@ -12,11 +12,10 @@ if [ ! -d "$WORK/.git" ]; then
 	git -C "$WORK" apply "$HERE/device.patch"
 fi
 cp -r "$HERE/overlay/." "$WORK/"
-cp "$HERE/../device/mfi/www/index.html" "$WORK/package/mfi/mfi-local/files/"
 cp "$HERE/seed.config" "$WORK/.config"
 cd "$WORK"
 make defconfig
-for want in TARGET_DEVICE_ath79_tiny_DEVICE_ubnt_mpower TARGET_DEVICE_ath79_tiny_DEVICE_ubnt_mpower-trial PACKAGE_mfi-local PACKAGE_kmod-mfi-power PACKAGE_kmod-ath9k PACKAGE_wpad-basic-mbedtls PACKAGE_dropbear; do
+for want in TARGET_DEVICE_ath79_tiny_DEVICE_ubnt_mpower TARGET_DEVICE_ath79_tiny_DEVICE_ubnt_mpower-trial PACKAGE_mfi-local PACKAGE_lua54 PACKAGE_ucode-mod-digest PACKAGE_kmod-mfi-power PACKAGE_kmod-ath9k PACKAGE_wpad-basic-mbedtls PACKAGE_dropbear; do
 	grep -q "^CONFIG_$want=y" .config || { echo "$want is not selected"; exit 1; }
 done
 make -j"$(nproc)" download

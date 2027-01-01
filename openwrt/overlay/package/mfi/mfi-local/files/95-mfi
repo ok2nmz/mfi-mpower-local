@@ -22,7 +22,6 @@ done
 # without saved settings the MAC address (printed on the strip) is the key: see README
 [ -s $C/api.key ] || echo $mac > $C/api.key
 [ -s $C/names.conf ] || for i in 1 2 3; do echo $i Outlet $i; done > $C/names.conf
-[ -s $C/schedule.conf ] || for i in 1 2 3; do echo $i 0 08:00 16:00; done > $C/schedule.conf
 if [ ! -s $C/energy ]; then
 	# the stock firmware keeps one pulse counter per month and outlet
 	m=$(ls $T/persistent/data 2>/dev/null | sed -n 's/^\([0-9]*-[0-9]*\):1$/\1/p' | tail -n 1)

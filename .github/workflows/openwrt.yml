@@ -1,7 +1,7 @@
 name: OpenWrt image
 on:
   push:
-    paths: ["openwrt/**", "device/mfi/www/index.html", "mfi.py", ".github/workflows/openwrt.yml"]
+    paths: ["openwrt/**", "mfi.py", ".github/workflows/openwrt.yml"]
   workflow_dispatch:
 permissions:
   contents: read

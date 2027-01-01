@@ -1,86 +1,297 @@
-#!/bin/sh
-# Local REST API, same answers as on the stock firmware. Reads are open on the LAN,
-# writes need the X-Api-Key header.
-C=/etc/mfi
-P=/proc/power
-R=/var/run/mfi
+#!/usr/bin/ucode
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Local REST API. Reading is open on the LAN. The API key may switch outlets and change their
+// rules; everything else needs the password (HTTP Basic, any user name). Until a password is set,
+// the API key serves as the password.
+'use strict';
+import { readfile, writefile, stat, unlink, lsdir, mkdir, rmdir, popen, stdin } from 'fs';
+import { sha256 } from 'digest';
+import * as ubus from 'ubus';
+import * as uci from 'uci';
+import { C, P, R, save, clean_rules, load_outlets } from 'mfi';
 
-reply() {
-	printf 'Status: %s\r\nContent-Type: application/json\r\nCache-Control: no-store\r\n\r\n%s\n' "$1" "$2"
-	exit 0
+const S = C + '/scripts', ROUNDS = 3000;
+const ip = getenv('REMOTE_ADDR') ?? '?', method = getenv('REQUEST_METHOD') ?? '';
+let path = getenv('PATH_INFO') ?? '', headers = '';
+
+function reply(status, obj) {
+	printf('Status: %s\r\nContent-Type: application/json\r\nCache-Control: no-store\r\n%s\r\n%J\n', status, headers, obj);
+	exit(0);
+}
+function fail(status, text) { reply(status, { error: text }); }
+function log(msg) { system([ 'logger', '-t', 'mfi-api', `${msg} by ${ip}` ]); }
+function num(file, d) { return +sprintf('%.' + d + 'f', +(trim(readfile(P + '/' + file) ?? '') || 0)); }
+function kwh(pulses) { return +sprintf('%.4f', pulses * 0.0003125); }
+
+function names() {
+	let n = {};
+	for (let l in split(readfile(C + '/names.conf') ?? '', '\n')) {
+		let m = match(l, /^([1-3]) (.*)$/);
+		if (m) n[m[1]] = m[2];
+	}
+	return n;
 }
 
-outlet() {
-	i=$1
-	name=$(sed -n "s/^$i //p" $C/names.conf)
-	set -- $(cat $R/energy 2>/dev/null)
-	m=0
-	[ "$1" = "$(date +%Y-%m)" ] && { shift $i; m=$1; }
-	set -- $(grep "^$i " $C/schedule.conf)
-	awk -v i="$i" -v name="$name" -v en="${2:-0}" -v on="${3:-08:00}" -v off="${4:-16:00}" -v m="${m:-0}" \
-		-v r="$(cat $P/relay$i)" -v w="$(cat $P/active_pwr$i)" \
-		-v v="$(cat $P/v_rms$i)" -v a="$(cat $P/i_rms$i)" -v pf="$(cat $P/pf$i)" -v c="$(cat $P/cf_count$i)" 'BEGIN {
-		s = (r+0 ? "true" : "false")
-		printf "{\"id\":%d,\"name\":\"%s\",\"on\":%s,\"relay\":%s,", i, name, s, s
-		printf "\"power_w\":%.1f,\"voltage_v\":%.1f,\"current_a\":%.3f,\"power_factor\":%.2f,", w, v, a, pf
-		printf "\"energy_since_boot_kwh\":%.4f,\"energy_month_kwh\":%.4f,", c*0.0003125, m*0.0003125
-		printf "\"schedule\":{\"enabled\":%s,\"on\":\"%s\",\"off\":\"%s\"}}", (en+0 ? "true" : "false"), on, off }'
+function outlet(i, all, n) {
+	all ??= load_outlets();
+	n ??= names();
+	let t = localtime(), e = split(trim(readfile(R + '/energy') ?? ''), ' ');
+	let month = e[0] == sprintf('%04d-%02d', t.year, t.mon) ? int(e[+i]) : 0;
+	let on = num('relay' + i, 0) == 1, o = all[i], r = o.rules[0];
+	return {
+		id: +i, name: n[i] ?? 'Outlet ' + i, on, relay: on,
+		power_w: num('active_pwr' + i, 1), voltage_v: num('v_rms' + i, 1), current_a: num('i_rms' + i, 3), power_factor: num('pf' + i, 2),
+		energy_since_boot_kwh: kwh(num('cf_count' + i, 0)), energy_month_kwh: kwh(month),
+		// the first rule, as in earlier versions
+		schedule: { enabled: r?.enabled ?? false, on: r?.on ?? '08:00', off: r?.off ?? '16:00' },
+		rules: o.rules, boot: o.boot
+	};
 }
 
-id= r=none
-case "$PATH_INFO" in
-/status) r=status ;;
-/outlets/[1-3]) r=outlet; id=${PATH_INFO#/outlets/} ;;
-/outlets/[1-3]/schedule) r=schedule; id=${PATH_INFO#/outlets/}; id=${id%/schedule} ;;
-esac
+// --- who is asking ---
+function hash(pass, salt, rounds) {
+	let h = salt + pass;
+	for (let n = 0; n < rounds; n++)
+		h = sha256(h + salt);
+	return h;
+}
+function random() {
+	let f = popen('head -c 16 /dev/urandom | hexdump -v -e \'1/1 "%02x"\''), r = trim(f.read('all'));
+	f.close();
+	return length(r) == 32 ? r : die('no random numbers');
+}
+function password_ok(pass) {
+	let p = split(trim(readfile(C + '/web.pass') ?? ''), ' ');
+	if (length(p) != 3) // not set yet: the API key is the first password
+		return length(pass) >= 8 && sha256(pass) == sha256(trim(readfile(C + '/api.key') ?? ''));
+	// the slow check is done once, then a keyed hash in RAM is enough until restart
+	let secret = trim(readfile(R + '/auth.secret') ?? '');
+	if (length(secret) != 32)
+		save(R + '/auth.secret', secret = random());
+	let quick = sha256(secret + pass + p[1]);
+	if (trim(readfile(R + '/auth.ok') ?? '') == quick)
+		return true;
+	if (hash(pass, p[0], int(p[2])) != p[1])
+		return false;
+	save(R + '/auth.ok', quick);
+	return true;
+}
+function need(level) {
+	let ff = R + '/fail-' + replace(ip, /[^0-9a-f.]/g, '_'), f = split(trim(readfile(ff) ?? ''), ' ');
+	let count = length(f) == 2 && clock(true)[0] - int(f[1]) < 60 ? int(f[0]) : 0;
+	if (count >= 5)
+		fail('429 Too Many Requests', 'too many wrong attempts, wait a minute');
+	let key = getenv('HTTP_X_API_KEY'), basic = match(getenv('HTTP_AUTHORIZATION') ?? '', /^[Bb]asic +([A-Za-z0-9+\/=]+)$/), ok = false;
+	if (key) {
+		ok = length(key) >= 8 && sha256(key) == sha256(trim(readfile(C + '/api.key') ?? ''));
+		if (ok && level != 'key' && !(level == 'first' && !stat(C + '/web.pass')))
+			fail('403 Forbidden', 'this needs the password, the API key is not enough');
+	}
+	else {
+		headers = 'WWW-Authenticate: Basic realm="mFi mPower", charset="UTF-8"\r\n';
+		if (!basic)
+			fail('401 Unauthorized', 'password or X-Api-Key needed');
+		let cred = b64dec(basic[1]) ?? '', at = index(cred, ':');
+		ok = at >= 0 && password_ok(substr(cred, at + 1));
+		if (ok) {
+			// the browser sends the password by itself: refuse requests made by other pages
+			let origin = getenv('HTTP_ORIGIN');
+			headers = '';
+			if (origin && replace(origin, /^https?:\/\//, '') != getenv('HTTP_HOST'))
+				fail('403 Forbidden', 'request from another page');
+			if (method != 'GET' && index(getenv('CONTENT_TYPE') ?? '', 'application/json') != 0)
+				fail('415 Unsupported Media Type', 'Content-Type must be application/json');
+		}
+	}
+	if (!ok) {
+		writefile(ff, `${count + 1} ${clock(true)[0]}`);
+		log('wrong password or key');
+		fail('401 Unauthorized', 'wrong password or key');
+	}
+	count && unlink(ff);
+}
 
-case "$REQUEST_METHOD $r" in
-"GET status")
-	synced=false
-	[ -e $R/synced ] && synced=true
-	reply "200 OK" "{\"device\":\"mFi mPower\",\"time\":\"$(date +%Y-%m-%dT%H:%M:%S)\",\"timezone\":\"$(date +%Z)\",\"time_synced\":$synced,\"uptime_s\":$(cut -d. -f1 /proc/uptime),\"outlets\":[$(outlet 1),$(outlet 2),$(outlet 3)]}"
-	;;
-"GET outlet")
-	reply "200 OK" "$(outlet $id)"
-	;;
-"PUT outlet"|"POST outlet"|"PUT schedule"|"POST schedule")
-	;;
-*)
-	reply "404 Not Found" '{"error":"not found"}'
-	;;
-esac
+function body(max) {
+	let len = getenv('CONTENT_LENGTH') ?? '', b = null;
+	if (!match(len, /^[0-9]{1,6}$/) || int(len) > max)
+		fail('400 Bad Request', `body required, at most ${max} bytes`);
+	try { b = json(stdin.read(int(len))); } catch (e) { }
+	return type(b) == 'object' ? b : fail('400 Bad Request', 'expected a JSON object');
+}
+function only(b, allowed) {
+	for (let k in b)
+		if (index(allowed, k) < 0)
+			fail('400 Bad Request', 'unknown field ' + k);
+}
+function locked(fn) {
+	let l = R + '/lock', st = stat(l);
+	st && time() - st.mtime > 30 && rmdir(l);
+	if (!mkdir(l))
+		fail('409 Conflict', 'another change is being saved, retry');
+	let ok = false;
+	try { ok = fn(); } catch (e) { }
+	rmdir(l);
+	ok || fail('500 Internal Server Error', 'could not save');
+}
+function save_outlet(i, change) {
+	locked(function() {
+		let all = load_outlets();
+		for (let k, v in change) all[i][k] = v;
+		return save(C + '/outlets.json', sprintf('%J\n', all));
+	});
+	unlink(R + '/applied' + i);
+}
 
-# --- writes ---
-key=$(cat $C/api.key)
-[ -n "$key" ] && [ "$HTTP_X_API_KEY" = "$key" ] || reply "401 Unauthorized" '{"error":"missing or wrong X-Api-Key"}'
-case "$CONTENT_LENGTH" in
-''|*[!0-9]*|????*) reply "400 Bad Request" '{"error":"body required, at most 999 bytes"}' ;;
-esac
-body=$(dd bs=1 count="$CONTENT_LENGTH" 2>/dev/null | tr -d ' \t\r\n')
+// --- outlets ---
+let m, writing = method == 'PUT' || method == 'POST';
+if (method == 'GET' && path == '/status') {
+	let t = localtime(), all = load_outlets(), n = names(), z = popen('date +%Z');
+	let zone = trim(z.read('all'));
+	z.close();
+	reply('200 OK', {
+		device: 'mFi mPower', time: sprintf('%04d-%02d-%02dT%02d:%02d:%02d', t.year, t.mon, t.mday, t.hour, t.min, t.sec),
+		timezone: zone, time_synced: !!stat(R + '/synced'), uptime_s: int(readfile('/proc/uptime')),
+		outlets: [ outlet('1', all, n), outlet('2', all, n), outlet('3', all, n) ]
+	});
+}
+if ((m = match(path, /^\/outlets\/([1-3])$/)) && method == 'GET')
+	reply('200 OK', outlet(m[1]));
+if (m && writing) {
+	need('key');
+	let b = body(999);
+	only(b, [ 'on' ]);
+	if (type(b.on) != 'bool')
+		fail('400 Bad Request', 'expected {"on":true} or {"on":false}');
+	if (!writefile(P + '/output' + m[1], b.on ? '1' : '0'))
+		fail('500 Internal Server Error', 'the relay did not accept the change');
+	log(`outlet ${m[1]} set to ${b.on ? 'on' : 'off'}`);
+	reply('200 OK', outlet(m[1]));
+}
+if ((m = match(path, /^\/outlets\/([1-3])\/schedule$/)) && writing) { // one daily window, replaces all rules
+	need('key');
+	let b = body(999);
+	only(b, [ 'enabled', 'on', 'off' ]);
+	let r = clean_rules([ b ]);
+	r || fail('400 Bad Request', 'expected {"enabled":true,"on":"08:00","off":"16:00"}');
+	save_outlet(m[1], { rules: r });
+	log(`schedule of outlet ${m[1]} changed`);
+	reply('200 OK', outlet(m[1]));
+}
+if ((m = match(path, /^\/outlets\/([1-3])\/config$/)) && writing) {
+	need('key');
+	let b = body(4000), c = {};
+	only(b, [ 'name', 'boot', 'rules' ]);
+	if (b.rules != null && !(c.rules = clean_rules(b.rules)))
+		fail('400 Bad Request', 'rules: [{"enabled":true,"days":[1,2,3,4,5],"on":"08:00","off":"16:00","from":"2027-01-01","to":"2027-03-31"}], days and from/to are optional');
+	if (b.boot != null && index([ 'on', 'off', 'last' ], c.boot = b.boot) < 0)
+		fail('400 Bad Request', 'boot must be on, off or last');
+	if (b.name != null) {
+		if (type(b.name) != 'string' || !length(trim(b.name)) || length(b.name) > 60 || match(b.name, /[[:cntrl:]]/))
+			fail('400 Bad Request', 'bad name');
+		locked(function() {
+			let n = names(), t = '';
+			n[m[1]] = trim(b.name);
+			for (let i in [ '1', '2', '3' ]) t += `${i} ${n[i] ?? 'Outlet ' + i}\n`;
+			return save(C + '/names.conf', t);
+		});
+	}
+	length(c) && save_outlet(m[1], c);
+	log(`settings of outlet ${m[1]} changed`);
+	reply('200 OK', outlet(m[1]));
+}
 
-if [ "$r" = outlet ]; then
-	case "$body" in
-	'{"on":true}') v=1 ;;
-	'{"on":false}') v=0 ;;
-	*) reply "400 Bad Request" '{"error":"expected {\"on\":true} or {\"on\":false}"}' ;;
-	esac
-	echo $v > $P/output$id || reply "500 Internal Server Error" '{"error":"the relay did not accept the change"}'
-	logger -t mfi-api "outlet $id set to $v by $REMOTE_ADDR"
-	reply "200 OK" "$(outlet $id)"
-fi
+// --- system ---
+if (path == '/system' && method == 'GET') {
+	let mem = readfile('/proc/meminfo'), rel = readfile('/etc/openwrt_release') ?? '', sig = null, ver = null;
+	let w = popen('iw dev sta0 link 2>/dev/null');
+	sig = match(w.read('all') ?? '', /signal: (-?[0-9]+)/);
+	w.close();
+	ver = match(rel, /DISTRIB_RELEASE='([^']*)'/);
+	reply('200 OK', {
+		system: 'OpenWrt ' + (ver?.[1] ?? '?'), kernel: trim(readfile('/proc/sys/kernel/osrelease')),
+		uptime_s: int(readfile('/proc/uptime')), load: +split(readfile('/proc/loadavg'), ' ')[0],
+		memory_free_kb: int(match(mem, /MemAvailable: +([0-9]+)/)?.[1]), wifi_dbm: sig ? int(sig[1]) : null,
+		timezone: trim(readfile('/etc/TZ') ?? ''), password_set: !!stat(C + '/web.pass')
+	});
+}
+if (path == '/system' && writing) {
+	need('password');
+	let b = body(999), u = uci.cursor();
+	only(b, [ 'timezone' ]);
+	if (type(b.timezone) != 'string' || !match(b.timezone, /^[A-Za-z0-9<>+,.\/:-]{3,60}$/))
+		fail('400 Bad Request', 'expected {"timezone":"CET-1CEST,M3.5.0,M10.5.0/3"}');
+	u.foreach('system', 'system', (s) => { u.set('system', s['.name'], 'timezone', b.timezone); });
+	u.commit('system');
+	system('/etc/init.d/system reload >/dev/null 2>&1');
+	log('time zone changed');
+	reply('200 OK', { ok: true });
+}
+if (path == '/system/reboot' && writing) {
+	need('password');
+	log('restart requested');
+	system('(sleep 2; sync; reboot) </dev/null >/dev/null 2>&1 &');
+	reply('200 OK', { ok: true });
+}
+if (path == '/system/log' && method == 'GET') {
+	need('password');
+	let f = popen('logread 2>/dev/null | tail -n 120'), t = f.read('all');
+	f.close();
+	reply('200 OK', { log: t });
+}
+if (path == '/system/password' && writing) {
+	need('first');
+	let b = body(999);
+	only(b, [ 'password' ]);
+	if (type(b.password) != 'string' || length(b.password) < 8 || length(b.password) > 100 || match(b.password, /[[:cntrl:]]/))
+		fail('400 Bad Request', 'the password needs at least 8 characters');
+	let salt = random();
+	save(C + '/web.pass', `${salt} ${hash(b.password, salt, ROUNDS)} ${ROUNDS}\n`) || fail('500 Internal Server Error', 'could not save');
+	unlink(R + '/auth.ok');
+	log('password changed');
+	reply('200 OK', { ok: true });
+}
 
-en=$(echo "$body" | sed -n 's/^{.*"enabled":\(true\|false\)[,}].*$/\1/p')
-on=$(echo "$body" | sed -n 's/^{.*"on":"\([0-2][0-9]:[0-5][0-9]\)"[,}].*$/\1/p')
-off=$(echo "$body" | sed -n 's/^{.*"off":"\([0-2][0-9]:[0-5][0-9]\)"[,}].*$/\1/p')
-case "$on$off" in *2[4-9]:*) on= ;; esac
-[ -n "$en" ] && [ -n "$on" ] && [ -n "$off" ] && [ "$on" != "$off" ] || \
-	reply "400 Bad Request" '{"error":"expected {\"enabled\":true,\"on\":\"08:00\",\"off\":\"16:00\"}"}'
-[ $en = true ] && e=1 || e=0
-mkdir $R/lock 2>/dev/null || reply "409 Conflict" '{"error":"another change is being saved, retry"}'
-{ grep -v "^$id " $C/schedule.conf; echo "$id $e $on $off"; } > $C/schedule.new && mv $C/schedule.new $C/schedule.conf
-rc=$?
-rm -f $R/applied$id
-rmdir $R/lock
-[ $rc = 0 ] || reply "500 Internal Server Error" '{"error":"could not save the schedule"}'
-logger -t mfi-api "schedule $id: $e $on $off by $REMOTE_ADDR"
-reply "200 OK" "$(outlet $id)"
+// --- scripts: they run as root, so even reading them needs the password ---
+function bus(what, name) {
+	let c = ubus.connect(), r = c ? c.call('mfi', what, name ? { name } : {}) : null;
+	return r ?? fail('503 Service Unavailable', 'mfi-rules is not running');
+}
+if (path == '/scripts' && method == 'GET') {
+	need('password');
+	let st = bus('list'), out = [];
+	for (let n in sort(filter(lsdir(S) ?? [], (x) => match(x, /^[a-z0-9_-]{1,24}\.(lua|uc|sh)$/))))
+		push(out, { name: n, autostart: !!stat(`${S}/${n}.auto`), running: !!st.running[n] });
+	reply('200 OK', { scripts: out, safe_mode: st.safe });
+}
+if (m = match(path, /^\/scripts\/([a-z0-9_-]{1,24}\.(lua|uc|sh))(\/start|\/stop)?$/)) {
+	let n = m[1], f = `${S}/${n}`;
+	need('password');
+	if (!m[3] && method == 'PUT') {
+		let b = body(24000);
+		only(b, [ 'code', 'autostart' ]);
+		if (type(b.code) != 'string' || length(b.code) > 16384)
+			fail('400 Bad Request', 'expected {"code":"...","autostart":false}, code up to 16 kB');
+		if (!stat(f) && length(lsdir(S) ?? []) >= 40)
+			fail('400 Bad Request', 'too many scripts');
+		save(f, b.code) || fail('500 Internal Server Error', 'could not save');
+		b.autostart ? writefile(f + '.auto', '1') : unlink(f + '.auto');
+		unlink(C + '/scripts.starting');
+		log(`script ${n} saved`);
+		reply('200 OK', { ok: true });
+	}
+	stat(f) || fail('404 Not Found', 'no such script');
+	if (!m[3] && method == 'GET')
+		reply('200 OK', { name: n, code: readfile(f), autostart: !!stat(f + '.auto'), running: !!bus('list').running[n], log: substr(readfile(`${R}/script-${n}.log`) ?? '', -8000) });
+	if (!m[3] && method == 'DELETE') {
+		bus('stop', n);
+		unlink(f);
+		unlink(f + '.auto');
+		log(`script ${n} deleted`);
+		reply('200 OK', { ok: true });
+	}
+	if (m[3] && writing) {
+		let r = bus(substr(m[3], 1), n);
+		r.error ? fail('409 Conflict', r.error) : reply('200 OK', r);
+	}
+}
+fail('404 Not Found', 'not found');
