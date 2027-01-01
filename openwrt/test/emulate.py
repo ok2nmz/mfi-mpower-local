@@ -161,6 +161,7 @@ check("no stock settings: key is the MAC address", e.sh("uci -q get wireless.res
 check("no stock settings: root has a password", "root::" not in e.read("etc/shadow") and "root:$" in e.read("etc/shadow"), e.read("etc/shadow").split("\n")[0][:12])
 
 # --- daemons ---
+relay = lambda i: r.read(f"proc/power/relay{i}").strip()  # the programs write no line end
 shutil.copy(os.path.join(HERE, "rules.uc"), r.path("tmp/rules.uc"))
 out = r.sh("TZ=CET-1CEST,M3.5.0,M10.5.0/3 ucode /tmp/rules.uc")
 check("calendar logic", "ALL OK" in out, out)
@@ -168,9 +169,9 @@ r.start("/sbin/ubusd")
 time.sleep(1)
 rules = r.start("/usr/sbin/mfi-rules")
 d = r.start("/usr/sbin/mfi-daemon", MFI_STEP="1")
-check("outlets without a schedule go on", wait(lambda: r.read("proc/power/relay2") == "1\n" and r.read("proc/power/relay3") == "1\n"))
+check("outlets without a schedule go on", wait(lambda: relay(2) == "1" and relay(3) == "1"))
 time.sleep(7)
-check("no schedule before NTP", not os.path.exists(r.path("tmp/run/mfi/applied1")) and r.read("proc/power/relay1") == "0\n")
+check("no schedule before NTP", not os.path.exists(r.path("tmp/run/mfi/applied1")) and relay(1) == "0")
 r.sh("ACTION=stratum sh /etc/hotplug.d/ntp/50-mfi")
 
 # --- API through the real web server ---
@@ -185,7 +186,7 @@ def put(path, body):
     return out.stdout.decode()
 
 
-relay1 = lambda v: (lambda: r.read("proc/power/relay1") == v + "\n")
+relay1 = lambda v: (lambda: relay(1) == v)
 check("schedule saved", '"enabled": true' in put("outlets/1/schedule", '{"enabled":true,"on":"%s","off":"%s"}' % (hhmm(-60), hhmm(60))))
 check("inside the window: on", wait(relay1("1")))
 put("outlets/1", '{"on":false}')
@@ -230,7 +231,7 @@ check("last state remembered", wait(lambda: '"2": false' in r.read("etc/mfi/last
 check("script saved", call("PUT", "scripts/t.lua", {"code": 'local mfi = require "mfi"\nprint(_VERSION, 7 // 2, mfi.power(1))\nmfi.on(3)\nmfi.sleep(600)\n', "autostart": False}, PW)[0] == 200)
 call("PUT", "outlets/3", {"on": False}, PW)
 check("script started", call("POST", "scripts/t.lua/start", {}, PW)[0] == 200)
-check("script runs in Lua 5.4 and switches", wait(lambda: "Lua 5.4\t3\t6.25" in call("GET", "scripts/t.lua", pw=PW)[1]["log"] and r.read("proc/power/relay3") == "1\n"), call("GET", "scripts/t.lua", pw=PW))
+check("script runs in Lua 5.4 and switches", wait(lambda: "Lua 5.4\t3\t6.25" in call("GET", "scripts/t.lua", pw=PW)[1]["log"] and relay(3) == "1"), call("GET", "scripts/t.lua", pw=PW))
 check("script stopped", call("POST", "scripts/t.lua/stop", {}, PW)[0] == 200 and wait(lambda: not call("GET", "scripts/t.lua", pw=PW)[1]["running"]))
 check("script deleted", call("DELETE", "scripts/t.lua", pw=PW)[0] == 200 and not os.path.exists(r.path("etc/mfi/scripts/t.lua")))
 
@@ -242,9 +243,9 @@ code, o = call("PUT", "outlets/1", {"on": False, "minutes": 1, "by": "test"}, ke
 check("timed command accepted", code == 200 and not o["on"] and o["hold"]["by"] == "test" and o["hold"]["seconds_left"] > 50, o)
 call("PUT", "outlets/3", {"on": False, "minutes": 1}, key=KEY)
 time.sleep(12)
-check("calendar waits", relay1("0")() and r.read("proc/power/relay3") == "0\n")
+check("calendar waits", relay1("0")() and relay(3) == "0")
 check("back to the calendar", wait(relay1("1"), 70), call("GET", "outlets/1"))
-check("back to the state before", wait(lambda: r.read("proc/power/relay3") == "1\n") and call("GET", "outlets/3")[1]["hold"] is None)
+check("back to the state before", wait(lambda: relay(3) == "1") and call("GET", "outlets/3")[1]["hold"] is None)
 call("PUT", "outlets/1", {"on": False, "minutes": 60}, key=KEY)
 check("cancelled early", call("DELETE", "outlets/1/hold", key=KEY)[0] == 200 and wait(relay1("1")))
 check("bad minutes refused", call("PUT", "outlets/1", {"on": False, "minutes": 0}, key=KEY)[0] == 400)
@@ -253,7 +254,7 @@ check("API index and documentation", call("GET", "")[1]["documentation"] == "/do
 stop(rules)
 r.sh("rm -f /var/run/mfi/booted; echo 1 > /proc/power/output2")
 rules = r.start("/usr/sbin/mfi-rules")
-check("outlet 2 starts as it was", wait(lambda: r.read("proc/power/relay2") == "0\n"))
+check("outlet 2 starts as it was", wait(lambda: relay(2) == "0"))
 for i in range(5):
     call("GET", "scripts", pw="wrong-%d-wrong" % i)
 check("locked after five wrong passwords", call("GET", "scripts", pw=PW)[0] == 429 and call("GET", "status")[0] == 200)

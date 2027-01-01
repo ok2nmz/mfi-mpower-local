@@ -1,0 +1,46 @@
+name: Test a built image
+on:
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: Run of "OpenWrt image" whose image is tested
+        required: true
+permissions:
+  contents: read
+  actions: read
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: openwrt-mpower-3port-UNTESTED
+          run-id: ${{ inputs.run_id }}
+          github-token: ${{ github.token }}
+          path: image
+      - name: Tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y qemu-user-static binfmt-support squashfs-tools
+      - name: Unpack the root file system of the factory image
+        run: |
+          (cd image && sha256sum -c SHA256SUMS)
+          python3 - image/*factory.bin root.squashfs <<'EOF'
+          import struct, sys
+          d = open(sys.argv[1], "rb").read()
+          found, i = [], d.find(b"hsqs")
+          while i >= 0:
+              major, minor = struct.unpack_from("<HH", d, i + 28)
+              size = struct.unpack_from("<Q", d, i + 40)[0]
+              if (major, minor) == (4, 0) and i + size <= len(d):
+                  found.append((i, size))
+              i = d.find(b"hsqs", i + 4)
+          assert len(found) == 1, found
+          i, size = found[0]
+          open(sys.argv[2], "wb").write(d[i:i + size])
+          EOF
+          sudo unsquashfs -d root root.squashfs
+      - name: Run the programs of the image against a simulated strip
+        run: sudo python3 openwrt/test/emulate.py "$PWD/root"
