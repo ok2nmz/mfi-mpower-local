@@ -139,9 +139,11 @@ function save_outlet(i, change) {
 	locked(function() {
 		let all = load_outlets();
 		for (let k, v in change) all[i][k] = v;
+		// Before saving: if mfi-rules ran in between, it would apply the new rules twice and the second
+		// time undo a manual switch made meanwhile.
+		unlink(R + '/applied' + i);
 		return save(C + '/outlets.json', sprintf('%J\n', all));
 	});
-	unlink(R + '/applied' + i);
 }
 
 // --- outlets ---
