@@ -101,12 +101,21 @@ uci commit wireless
 uci -q delete uhttpd.defaults
 uci -q delete uhttpd.main
 uci set uhttpd.main=uhttpd
+uci add_list uhttpd.main.listen_http='0.0.0.0:80'
 uci add_list uhttpd.main.listen_http='0.0.0.0:8081'
 uci set uhttpd.main.home=/www
 uci set uhttpd.main.cgi_prefix=/api
 uci set uhttpd.main.max_requests=2
 uci set uhttpd.main.script_timeout=20
 uci commit uhttpd
+
+# answer to HOSTNAME.local
+cat > /etc/config/umdns <<EOF
+config umdns
+	option jail 0
+	list network lan
+	list network rescue
+EOF
 
 # one Wi-Fi client, no routing: the resolver and DHCP server run only in rescue mode
 /etc/init.d/dnsmasq disable 2>/dev/null

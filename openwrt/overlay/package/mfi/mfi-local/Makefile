@@ -2,7 +2,7 @@
 include $(TOPDIR)/rules.mk
 
 PKG_NAME:=mfi-local
-PKG_VERSION:=1.1.0
+PKG_VERSION:=1.2.0
 PKG_RELEASE:=1
 PKG_LICENSE:=GPL-2.0-or-later
 
@@ -12,7 +12,7 @@ define Package/mfi-local
   SECTION:=utils
   CATEGORY:=Utilities
   TITLE:=Local web page, REST API, calendar and scripts for the mFi mPower
-  DEPENDS:=+uhttpd +dnsmasq +iw +zlib +lua54 \
+  DEPENDS:=+uhttpd +dnsmasq +iw +zlib +lua54 +umdns \
 	+ucode +ucode-mod-fs +ucode-mod-digest +ucode-mod-uci +ucode-mod-ubus +ucode-mod-uloop
 endef
 
@@ -31,7 +31,7 @@ define Package/mfi-local/conffiles
 endef
 
 define Package/mfi-local/install
-	$(INSTALL_DIR) $(1)/usr/sbin $(1)/etc/init.d $(1)/etc/uci-defaults $(1)/etc/hotplug.d/ntp $(1)/www \
+	$(INSTALL_DIR) $(1)/usr/sbin $(1)/etc/init.d $(1)/etc/uci-defaults $(1)/etc/hotplug.d/ntp $(1)/etc/sysctl.d $(1)/www \
 		$(1)/usr/share/ucode $(1)/usr/share/lua/5.4
 	$(INSTALL_BIN) $(PKG_BUILD_DIR)/mfi-import $(1)/usr/sbin/mfi-import
 	$(INSTALL_BIN) ./files/mfi-daemon $(1)/usr/sbin/mfi-daemon
@@ -41,6 +41,7 @@ define Package/mfi-local/install
 	$(INSTALL_BIN) ./files/mfi.init $(1)/etc/init.d/mfi
 	$(INSTALL_BIN) ./files/95-mfi $(1)/etc/uci-defaults/95-mfi
 	$(INSTALL_DATA) ./files/50-mfi.ntp $(1)/etc/hotplug.d/ntp/50-mfi
+	$(INSTALL_DATA) ./files/mfi.sysctl $(1)/etc/sysctl.d/20-mfi.conf
 	$(INSTALL_BIN) ./files/api $(1)/www/api
 	$(INSTALL_DATA) ./files/index.html $(1)/www/index.html
 	$(INSTALL_DATA) ./files/docs.html $(1)/www/docs.html

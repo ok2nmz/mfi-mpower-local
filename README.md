@@ -97,7 +97,7 @@ curl -X PUT -H "X-Api-Key: YOUR_KEY" -d '{"on":true}' http://192.168.1.50:8081/a
 - A schedule acts at its on and off times and once after a restart. Switching by hand in between stays in effect until the next scheduled change.
 - After a power cut all outlets are **on** until the scripts start, about three to four minutes.
 - Schedules wait until the clock is set over NTP. If you block the strip from the internet, still allow NTP (UDP 123).
-- Small loads read as 0 W. A running aquarium filter did. Use `on` to tell whether an outlet is on, not the power.
+- Small loads read as 0 W. A small pump did. Use `on` to tell whether an outlet is on, not the power.
 - `energy_since_boot_kwh` starts again at zero after a restart. `energy_month_kwh` is updated by the stock firmware once an hour and has not been verified over a longer period.
 - Saving a schedule writes to flash. Do not do it in a loop.
 - Polling every 10 seconds or slower is plenty for this CPU.
@@ -110,7 +110,7 @@ The strip still runs Linux 2.6.32 and an SSH server from 2008, and nobody patche
 
 > **Tested on one strip: EU 3-port mPower (P3E, board 0xe653) with stock firmware 2.1.11.** It booted from flash, joined the Wi-Fi, took over the settings, switched and metered all three outlets and kept everything over a restart. It has only run for hours so far, not months. The US 3-port and other models are untested. The 3-port has no Ethernet, so if Wi-Fi does not come up, the only way back is to open the strip and use UART or SPI. Do the trial start from RAM first.
 
-[`openwrt/`](openwrt) builds OpenWrt 25.12.6 (Linux 6.12) for the 3-port mPower with a bigger version of the page and API above: a calendar, a power-on state, a password and your own scripts. Images are under [Releases](https://github.com/ok2nmz/mfi-mpower-local/releases). v0.2.0 has everything below, but that image has only been tested against a simulated strip, not flashed to a real one. v0.1.0 was flashed and tested on a real strip and is older than the features below. GitHub Actions also builds every change and runs its programs against a simulated strip.
+[`openwrt/`](openwrt) builds OpenWrt 25.12.6 (Linux 6.12) for the 3-port mPower with a bigger version of the page and API above: a calendar, a power-on state, a password and your own scripts. Images are under [Releases](https://github.com/ok2nmz/mfi-mpower-local/releases). v0.2.0 has everything below except the `.local` name and port 80, but that image has only been tested against a simulated strip, not flashed to a real one. v0.1.0 was flashed and tested on a real strip and is older than the features below. GitHub Actions also builds every change and runs its programs against a simulated strip.
 - On first boot it takes over the Wi-Fi, password, SSH key, names, schedules and API key from the stock settings partition, which it never writes. The image itself contains no credentials.
 - If the Wi-Fi is gone for about ten minutes, it opens the network `mFi rescue XXXX` for ten minutes at a time. The password is your API key and the strip is at `192.168.2.20`.
 - If no stock settings are found, the rescue password, the API key and the root password are the Wi-Fi MAC address: 12 lowercase characters without colons. Anyone nearby can see that address, so change them right away.
@@ -121,7 +121,7 @@ The strip still runs Linux 2.6.32 and an SSH server from 2008, and nobody patche
 
 ### What it can do
 
-Everything is set on the page at `http://ADDRESS:8081` and stays on the strip.
+Everything is set on the page at `http://ADDRESS` and stays on the strip. The strip also answers to its name, `http://mfi-XXXXXX.local` with the last six characters of its MAC address. Choose a better one under System, for example `mpower` for `http://mpower.local`. Port 8081 works too, as on the stock system.
 
 - **Calendar**: up to 12 time windows per outlet, each with its own weekdays and, if you like, a date range. A window may run over midnight; it belongs to the day it starts on. The outlet is on inside any window and off outside. Switching by hand lasts until the next change.
 - **Timers**: on or off for 30 minutes, an hour or three, then back to the calendar. Without a calendar it goes back to the state before.
@@ -147,14 +147,14 @@ The `mfi` module has `on(i)`, `off(i)`, `set(i, bool)`, `is_on(i)`, `power(i)`, 
 Let the strip carry out the plan and let the other system only ask for exceptions, each with a time limit:
 
 ```
-curl -X PUT -H "X-Api-Key: YOUR_KEY" -d '{"on":true,"minutes":15,"by":"home"}' http://ADDRESS:8081/api/outlets/1
+curl -X PUT -H "X-Api-Key: YOUR_KEY" -d '{"on":true,"minutes":15,"by":"home"}' http://ADDRESS/api/outlets/1
 ```
 
 Repeat it every few minutes while it should last. If the other system dies, the command runs out and the strip goes back to its own calendar, or to the state before. `hold` in the status shows who asked and how long it still lasts. If `hold` disappears early, somebody switched by hand or the strip restarted. `DELETE /api/outlets/1/hold` ends it at once.
 
 ### Password and API
 
-The strip serves its own API documentation with ready-made examples at `http://ADDRESS:8081/docs.html`.
+The strip serves its own API documentation with ready-made examples at `http://ADDRESS/docs.html`.
 
 Reading the state is open to your network. Everything that changes something needs HTTP Basic login (any user name) or the API key. **Set a password on the page first.** Until then the API key works as the password. Five wrong attempts lock that address out for a minute.
 
@@ -170,12 +170,12 @@ The API key may switch outlets and change their settings, nothing else. Scripts 
 | `PUT /api/outlets/1/schedule` | `{"enabled":true,"on":"08:00","off":"16:00"}`, replaces all rules by one | key or password |
 | `GET /api/scripts`, `GET` `PUT` `DELETE /api/scripts/x.lua` | `{"code":"...","autostart":false}` | password |
 | `POST /api/scripts/x.lua/start`, `/stop` | | password |
-| `PUT /api/system` | `{"timezone":"CET-1CEST,M3.5.0,M10.5.0/3"}` | password |
+| `PUT /api/system` | `{"timezone":"CET-1CEST,M3.5.0,M10.5.0/3"}`, `{"hostname":"mpower"}` | password |
 | `PUT /api/system/password` | `{"password":"..."}` | password |
 | `GET /api/system/log`, `POST /api/system/reboot` | | password |
 
 ```
-curl -u mfi -X PUT -H "Content-Type: application/json" http://ADDRESS:8081/api/outlets/1/config \
+curl -u mfi -X PUT -H "Content-Type: application/json" http://ADDRESS/api/outlets/1/config \
   -d '{"boot":"off","rules":[{"enabled":true,"days":[1,2,3,4,5],"on":"08:00","off":"16:00"}]}'
 ```
 

@@ -26,7 +26,7 @@ def cfg_partition(ssid=SSID, broken_active=False):
     buf = io.BytesIO()
     month = datetime.date.today().strftime("%Y-%m")
     with tarfile.open(fileobj=buf, mode="w:gz", format=tarfile.USTAR_FORMAT) as t:
-        for name, body in (("mfi/api.key", KEY), ("mfi/names.conf", "1 Světlo\n2 Filtr\n3 Vzduch + USB\n"),
+        for name, body in (("mfi/api.key", KEY), ("mfi/names.conf", "1 Zásuvka 1\n2 Zásuvka 2\n3 Zásuvka 3\n"),
                            ("mfi/schedule.conf", "2 0 08:00 16:00\n3 0 08:00 16:00\n1 1 08:00 16:00\n"),
                            (".ssh/authorized_keys", "ssh-rsa AAAATEST test\n"),
                            (f"data/{month}:1", "32"), (f"data/{month}:2", "64"), (f"data/{month}:3", "96")):
@@ -142,11 +142,11 @@ check("time zone", uci("system.@system[0].timezone") == "CET-1CEST,M3.5.0,M10.5.
 check("host name", uci("system.@system[0].hostname") == "mfi-aabbcc")
 check("password hash", f"root:{HASH}:" in r.read("etc/shadow"))
 check("SSH key", "AAAATEST" in r.read("etc/dropbear/authorized_keys"))
-check("names, schedule, key", "Světlo" in r.read("etc/mfi/names.conf") and "1 1 08:00" in r.read("etc/mfi/schedule.conf") and r.read("etc/mfi/api.key") == KEY)
+check("names, schedule, key", "Zásuvka 1" in r.read("etc/mfi/names.conf") and "1 1 08:00" in r.read("etc/mfi/schedule.conf") and r.read("etc/mfi/api.key") == KEY)
 check("energy of this month", r.read("etc/mfi/energy").split()[1:] == ["32", "64", "96"], r.read("etc/mfi/energy"))
 check("stock partition unchanged", open(r.path("dev/mtd3"), "rb").read() == cfg_partition() or os.path.getsize(r.path("dev/mtd3")) == 0x40000)
 check("temporary secrets removed", not os.path.exists(r.path("tmp/mfi-stock")))
-check("web server settings", (uci("uhttpd.main.listen_http"), uci("uhttpd.main.cgi_prefix")) == ("0.0.0.0:8081", "/api"))
+check("web server settings", (uci("uhttpd.main.listen_http"), uci("uhttpd.main.cgi_prefix")) == ("0.0.0.0:80 0.0.0.0:8081", "/api"))
 check("scripts parse", r.sh("for f in /www/api /usr/sbin/mfi-rules; do ucode -c -o /dev/null $f; done; for f in /usr/sbin/mfi-daemon /etc/init.d/mfi /etc/hotplug.d/ntp/50-mfi; do sh -n $f; done") == "")
 check("services enabled", all(os.path.lexists(r.path("etc/rc.d/" + s)) for s in ("S96mfi", "S50uhttpd", "S19dropbear", "S20network")), str(os.listdir(r.path("etc/rc.d"))))
 
@@ -221,9 +221,9 @@ check("the API key sets the first password", call("PUT", "system/password", {"pa
 check("and only the first", call("PUT", "system/password", {"password": "another-one"}, key=KEY)[0] == 403)
 check("the API key is no longer the password", call("GET", "scripts", pw=KEY)[0] == 401)
 check("request from another page refused", call("PUT", "outlets/1", {"on": True}, PW, None, "-H", "Origin: http://evil.example")[0] == 403)
-code, o = call("PUT", "outlets/2/config", {"name": "Lamp", "boot": "last", "rules": [
+code, o = call("PUT", "outlets/2/config", {"name": "Renamed", "boot": "last", "rules": [
     {"enabled": True, "days": [6, 7], "on": "22:00", "off": "06:00", "from": "2027-01-01", "to": "2027-03-31"}, {"enabled": False, "on": "08:00", "off": "09:00"}]}, PW)
-check("calendar, name and power-on state saved", code == 200 and (o["name"], o["boot"], len(o["rules"]), o["rules"][0]["days"]) == ("Lamp", "last", 2, [6, 7]), o)
+check("calendar, name and power-on state saved", code == 200 and (o["name"], o["boot"], len(o["rules"]), o["rules"][0]["days"]) == ("Renamed", "last", 2, [6, 7]), o)
 check("bad rule refused", call("PUT", "outlets/2/config", {"rules": [{"enabled": True, "days": [8], "on": "08:00", "off": "09:00"}]}, PW)[0] == 400)
 call("PUT", "outlets/2/config", {"rules": []}, PW)
 call("PUT", "outlets/2", {"on": False}, PW)
@@ -249,6 +249,9 @@ check("back to the state before", wait(lambda: relay(3) == "1") and call("GET", 
 call("PUT", "outlets/1", {"on": False, "minutes": 60}, key=KEY)
 check("cancelled early", call("DELETE", "outlets/1/hold", key=KEY)[0] == 200 and wait(relay1("1")))
 check("bad minutes refused", call("PUT", "outlets/1", {"on": False, "minutes": 0}, key=KEY)[0] == 400)
+check("bad host name refused", all(call("PUT", "system", {"hostname": h}, PW)[0] == 400 for h in ("a b", "-a", "a.b", "x;reboot", "")))
+check("host name saved", call("PUT", "system", {"hostname": "mpower"}, PW)[0] == 200 and uci("system.@system[0].hostname") == "mpower")
+check("image contains umdns", os.path.exists(r.path("usr/sbin/umdns")) and "rescue" in r.read("etc/config/umdns"))
 check("history", len(call("GET", "history")[1]["watts"]) == 3)
 check("API index and documentation", call("GET", "")[1]["documentation"] == "/docs.html" and subprocess.run(["curl", "-sf", "-o", "/dev/null", "http://127.0.0.1:8081/docs.html"]).returncode == 0)
 stop(rules)

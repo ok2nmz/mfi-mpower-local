@@ -236,7 +236,7 @@ if (path == '/system' && method == 'GET') {
 	w.close();
 	ver = match(rel, /DISTRIB_RELEASE='([^']*)'/);
 	reply('200 OK', {
-		system: 'OpenWrt ' + (ver?.[1] ?? '?'), kernel: trim(readfile('/proc/sys/kernel/osrelease')),
+		hostname: trim(readfile('/proc/sys/kernel/hostname') ?? ''), system: 'OpenWrt ' + (ver?.[1] ?? '?'), kernel: trim(readfile('/proc/sys/kernel/osrelease')),
 		uptime_s: int(readfile('/proc/uptime')), load: +split(readfile('/proc/loadavg'), ' ')[0],
 		memory_free_kb: int(match(mem, /MemAvailable: +([0-9]+)/)?.[1]), wifi_dbm: sig ? int(sig[1]) : null,
 		timezone: trim(readfile('/etc/TZ') ?? ''), password_set: !!stat(C + '/web.pass')
@@ -245,13 +245,20 @@ if (path == '/system' && method == 'GET') {
 if (path == '/system' && writing) {
 	need('password');
 	let b = body(999), u = uci.cursor();
-	only(b, [ 'timezone' ]);
-	if (type(b.timezone) != 'string' || !match(b.timezone, /^[A-Za-z0-9<>+,.\/:-]{3,60}$/))
-		fail('400 Bad Request', 'expected {"timezone":"CET-1CEST,M3.5.0,M10.5.0/3"}');
-	u.foreach('system', 'system', (s) => { u.set('system', s['.name'], 'timezone', b.timezone); });
+	only(b, [ 'timezone', 'hostname' ]);
+	if (!length(b) || (b.timezone != null && (type(b.timezone) != 'string' || !match(b.timezone, /^[A-Za-z0-9<>+,.\/:-]{3,60}$/))))
+		fail('400 Bad Request', 'expected {"timezone":"CET-1CEST,M3.5.0,M10.5.0/3"} or {"hostname":"mpower"}');
+	if (b.hostname != null && (type(b.hostname) != 'string' || length(b.hostname) > 32 || !match(b.hostname, /^[a-z0-9]([a-z0-9-]*[a-z0-9])?$/)))
+		fail('400 Bad Request', 'hostname: up to 32 small letters, digits and hyphens');
+	u.foreach('system', 'system', (s) => {
+		for (let k, v in b)
+			u.set('system', s['.name'], k, v);
+	});
 	u.commit('system');
 	system('/etc/init.d/system reload >/dev/null 2>&1');
-	log('time zone changed');
+	// announce the new name; in the background, as it waits for the service to come up
+	b.hostname && system('(sleep 1; /etc/init.d/umdns restart) </dev/null >/dev/null 2>&1 &');
+	log(join(' and ', keys(b)) + ' changed');
 	reply('200 OK', { ok: true });
 }
 if (path == '/system/reboot' && writing) {
