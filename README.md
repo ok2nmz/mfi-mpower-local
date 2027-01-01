@@ -154,6 +154,8 @@ Repeat it every few minutes while it should last. If the other system dies, the 
 
 ### Password and API
 
+The strip serves its own API documentation with ready-made examples at `http://ADDRESS:8081/docs.html`.
+
 Reading the state is open to your network. Everything that changes something needs HTTP Basic login (any user name) or the API key. **Set a password on the page first.** Until then the API key works as the password. Five wrong attempts lock that address out for a minute.
 
 The API key may switch outlets and change their settings, nothing else. Scripts run as root, so they always need the password. It travels unencrypted, so do not reuse one.

@@ -43,6 +43,7 @@ define Package/mfi-local/install
 	$(INSTALL_DATA) ./files/50-mfi.ntp $(1)/etc/hotplug.d/ntp/50-mfi
 	$(INSTALL_BIN) ./files/api $(1)/www/api
 	$(INSTALL_DATA) ./files/index.html $(1)/www/index.html
+	$(INSTALL_DATA) ./files/docs.html $(1)/www/docs.html
 endef
 
 $(eval $(call BuildPackage,mfi-local))

@@ -1,0 +1,70 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>mFi mPower API</title>
+<style>
+:root{color-scheme:light dark;--bg:#eef3f3;--card:#fff;--fg:#12201f;--mut:#566866;--line:#d5dfde;--soft:#f2f6f6;--on:#0b7a6b}
+@media(prefers-color-scheme:dark){:root{--bg:#0b1517;--card:#142124;--fg:#e6efee;--mut:#98aba9;--line:#2a3b3e;--soft:#1a2a2d;--on:#4cc2b0}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--fg);font:16px/1.5 system-ui,sans-serif}
+main{max-width:780px;margin:auto;padding:24px 16px 80px}
+a{color:var(--on)}
+h1{font-size:1.6rem;margin:12px 0 4px}
+h2{font-size:1.15rem;margin:28px 0 10px}
+p{margin:8px 0}
+section{background:var(--card);border-radius:14px;padding:14px 16px;margin:0 0 10px}
+.m{font:600 .95rem ui-monospace,monospace;overflow-wrap:anywhere}
+.need{color:var(--mut);font-size:.85rem}
+pre{margin:8px 0 0;padding:10px 12px;border-radius:10px;background:var(--soft);font:13px/1.5 ui-monospace,monospace;white-space:pre-wrap;overflow-wrap:anywhere}
+code{font:.92em ui-monospace,monospace}
+</style>
+</head>
+<body>
+<main>
+<a href="/" id="back"></a>
+<h1>mFi mPower API</h1>
+<div id="out"></div>
+</main>
+<script>
+'use strict';
+var cs=/^cs/.test(navigator.language),H='http://'+location.host,K='-H "X-Api-Key: KEY" ',P='-u mfi -H "Content-Type: application/json" ';
+document.documentElement.lang=cs?'cs':'en';
+document.getElementById('back').textContent=cs?'← Zásuvka':'← Strip';
+function t(c,e){return cs?c:e}
+var NO=t('bez přihlášení','no login'),KEY=t('API klíč nebo heslo','API key or password'),PW=t('jen heslo','password only');
+var D=[
+['p',t('Všechno je JSON přes HTTP, jen v místní síti. Čtení je otevřené. Změny chtějí hlavičku X-Api-Key, nebo přihlášení HTTP Basic (jméno libovolné) a k němu Content-Type: application/json. Po pěti chybách je adresa na minutu zablokovaná (429). Chyba má tvar {"error":"…"}.','Everything is JSON over HTTP, on the local network only. Reading is open. Changes need the X-Api-Key header, or HTTP Basic login (any user name) together with Content-Type: application/json. Five wrong attempts lock the address for a minute (429). Errors look like {"error":"…"}.')],
+['h',t('Stav','State')],
+['GET','/api/status',NO,t('Všechny zásuvky, hodiny, spotřeba. on a relay je stav relé, power_w příkon. Malé odběry mohou ukazovat 0 W. Stačí číst jednou za 10 s.','All outlets, clock, energy. on and relay are the relay state, power_w the power. Small loads may read 0 W. Every 10 s is plenty.'),'curl '+H+'/api/status'],
+['GET','/api/outlets/1',NO,t('Jedna zásuvka (1 až 3).','One outlet (1 to 3).')],
+['GET','/api/history',NO,t('Průměrný příkon po 5 minutách za posledních 24 hodin. watts[0] je zásuvka 1, poslední hodnota končí v čase end (Unix). Po restartu začíná znovu.','Average power every 5 minutes for the last 24 hours. watts[0] is outlet 1, the last value ends at end (Unix time). Starts again after a restart.')],
+['GET','/api/system',NO,t('Verze, paměť, Wi-Fi, časové pásmo.','Version, memory, Wi-Fi, time zone.')],
+['h',t('Řízení','Control')],
+['PUT','/api/outlets/1',KEY,t('Povel na dobu, vhodný pro automatizaci. minutes 1 až 1440, by je jméno odesílatele. Opakuj ho, dokud má platit. Když odesílatel vypadne, zásuvka se po uplynutí vrátí ke kalendáři, bez něj k předchozímu stavu. Stav hold říká, co platí a jak dlouho.','Timed command, the right one for automation. minutes 1 to 1440, by names the sender. Repeat it while it should last. If the sender dies, the strip goes back to its calendar, or to the state before. hold in the state shows what applies and for how long.'),'curl -X PUT '+K+"-d '{\"on\":true,\"minutes\":15,\"by\":\"home\"}' "+H+'/api/outlets/1'],
+['PUT','/api/outlets/1',KEY,t('Bez minutes: ruční přepnutí, platí do další změny podle kalendáře.','Without minutes: a manual switch, lasts until the next change by the calendar.'),'curl -X PUT '+K+"-d '{\"on\":false}' "+H+'/api/outlets/1'],
+['DELETE','/api/outlets/1/hold',KEY,t('Ukončí povel na dobu, projeví se asi do 5 s.','Ends a timed command, takes effect within about 5 s.'),'curl -X DELETE '+K+H+'/api/outlets/1/hold'],
+['h',t('Nastavení zásuvky','Outlet settings')],
+['PUT','/api/outlets/1/config',KEY,t('Libovolná část z name, boot a rules. boot je stav po výpadku proudu: on, off, last. rules je celý kalendář (nejvýš 12 oken): days 1 = pondělí až 7 = neděle, from a to jsou nepovinná data. Okno přes půlnoc patří ke dni, kdy začíná. Ukládá se do flash, neposílej to ve smyčce.','Any of name, boot and rules. boot is the state after a power cut: on, off, last. rules is the whole calendar (up to 12 windows): days 1 = Monday to 7 = Sunday, from and to are optional dates. A window over midnight belongs to the day it starts on. Saved to flash, do not send it in a loop.'),'curl -X PUT '+K+"-d '{\"boot\":\"off\",\"rules\":[{\"enabled\":true,\"days\":[1,2,3,4,5],\"on\":\"08:00\",\"off\":\"16:00\",\"from\":\"2027-01-01\",\"to\":\"2027-03-31\"}]}' "+H+'/api/outlets/1/config'],
+['PUT','/api/outlets/1/schedule',KEY,t('Zjednodušeně: jedno okno každý den, nahradí celý kalendář.','Simple form: one window every day, replaces the whole calendar.'),'curl -X PUT '+K+"-d '{\"enabled\":true,\"on\":\"08:00\",\"off\":\"16:00\"}' "+H+'/api/outlets/1/schedule'],
+['h',t('Skripty','Scripts')],
+['GET','/api/scripts',PW,t('Seznam skriptů.','List of scripts.'),'curl -u mfi '+H+'/api/scripts'],
+['GET / PUT / DELETE','/api/scripts/light.lua',PW,t('Čtení i s výstupem, uložení, smazání. Přípony .lua, .uc, .sh, nejvýš 16 kB. autostart spustí skript po zapnutí.','Read with output, save, delete. Extensions .lua, .uc, .sh, up to 16 kB. autostart starts it after power-on.'),'curl -X PUT '+P+"-d '{\"code\":\"local mfi = require \\\"mfi\\\"\\nmfi.log(mfi.power(1))\",\"autostart\":false}' "+H+'/api/scripts/light.lua'],
+['POST','/api/scripts/light.lua/start · /stop',PW,t('Spustí nebo zastaví skript.','Starts or stops a script.'),'curl -X POST '+P+H+'/api/scripts/light.lua/start'],
+['p',t('Modul mfi v Lue: on(i), off(i), set(i, bool), is_on(i), power(i), voltage(i), current(i), sleep(s), log(…), http(url [, data]).','The mfi module in Lua: on(i), off(i), set(i, bool), is_on(i), power(i), voltage(i), current(i), sleep(s), log(…), http(url [, data]).')],
+['h',t('Systém','System')],
+['GET','/api/system/log',PW,t('Poslední řádky logu.','Last lines of the log.')],
+['PUT','/api/system',PW,t('Časové pásmo ve tvaru POSIX.','Time zone as a POSIX string.'),'curl -X PUT '+P+"-d '{\"timezone\":\"CET-1CEST,M3.5.0,M10.5.0/3\"}' "+H+'/api/system'],
+['PUT','/api/system/password',PW,t('Nové heslo, aspoň 8 znaků. Úplně první heslo smí nastavit i API klíč.','New password, at least 8 characters. The very first one may also be set with the API key.')],
+['POST','/api/system/reboot',PW,t('Restart zásuvky. Zásuvky se mohou na chvíli vypnout.','Restarts the strip. The outlets may switch off for a moment.'),'curl -X POST '+P+H+'/api/system/reboot']];
+function el(n,c,x){var e=document.createElement(n);e.className=c;e.textContent=x;return e}
+var out=document.getElementById('out');
+D.forEach(function(d){
+  if(d[0]=='p')return out.append(el('p','',d[1]));
+  if(d[0]=='h')return out.append(el('h2','',d[1]));
+  var s=document.createElement('section');s.append(el('div','m',d[0]+' '+d[1]),el('div','need',d[2]),el('p','',d[3]));if(d[4])s.append(el('pre','',d[4]));out.append(s)
+});
+</script>
+</body>
+</html>

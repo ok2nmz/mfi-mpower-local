@@ -322,4 +322,6 @@ if (m = match(path, /^\/scripts\/([a-z0-9_-]{1,24}\.(lua|uc|sh))(\/start|\/stop)
 		r.error ? fail('409 Conflict', r.error) : reply('200 OK', r);
 	}
 }
+if (path == '' || path == '/')
+	reply('200 OK', { device: 'mFi mPower', status: '/api/status', documentation: '/docs.html' });
 fail('404 Not Found', 'not found');
